@@ -3,28 +3,11 @@
 One entry per video: what it covers, where it lives, what it links to. Written by `yt youtube`
 (youtube-meta.py build) between each video's markers; `yt published NAME URL` fills in the link and date.
 
-<!-- video:agents-2 -->
-### Connect Claude to HubSpot: Manage Deals Without Opening HubSpot
-
-- **Slug:** `agents-2` · **Channel:** HubSpot Developers · **Series:** HubSpot Is Going Headless
-- **Status:** drafted, not published
-- **YouTube:** (not published yet)
-- **Published:** -
-- **Length:** 04:26
-- **Summary:** Connects Claude to HubSpot with the HubSpot connector and has an agent create three example deals, find the stale ones and add follow-up tasks, then schedules the stale-deal check as a daily Claude task. Uses an exercise by Hannah, a HubSpot builder advocate.
-- **Audience:** HubSpot admins, RevOps and builders who already use Claude and want agents to do routine CRM work
-- **Topics:** HubSpot connector for Claude, HubSpot MCP server, connector scopes, deals, stale deals, tasks, scheduled tasks in Claude, headless HubSpot
-- **Questions it answers:** How do I connect Claude to HubSpot? · Which scopes should the HubSpot connector get? · Can Claude create deals in HubSpot? · How do I find stale deals in HubSpot with an AI agent? · Can I schedule a recurring HubSpot task in Claude?
-- **Chapters:** 00:00 HubSpot is going headless: agents in Claude · 00:26 Connect Claude to HubSpot with the connector · 01:00 Choose the connector's scopes · 01:30 Create HubSpot deals from a Claude prompt · 02:21 Find stale deals and add follow-up tasks · 03:19 Schedule the stale-deal check in Claude · 04:00 Next: the HubSpot Agent CLI
-- **Links used:** [Create a free HubSpot developer account](https://app.hubspot.com/signup-hubspot/developers), [Get the HubSpot connector for Claude](https://www.hubspot.com/claude/connector), [How the HubSpot MCP server works (docs)](https://developers.hubspot.com/docs/build-with-ai/remote-mcp-server), [HubSpot Agent CLI guide](https://developers.hubspot.com/docs/developer-tooling/local-development/agent-cli/guide), [Join the HubSpot builder and developer community](https://developers.hubspot.com/community), [Subscribe to HubSpot Developers](https://www.youtube.com/@HubSpotDevelopers?sub_confirmation=1)
-- **Related:** the-agent-cli (next, not published yet)
-<!-- /video:agents-2 -->
-
 <!-- video:agentcli -->
 ### HubSpot Is Going Headless: Stop Burning Credits on Repeat Agent Tasks
 
 - **Slug:** `agentcli` · **Channel:** HubSpot Developers · **Series:** HubSpot Is Going Headless
-- **Status:** scheduled (private until 2026-12-01)
+- **Status:** published
 - **YouTube:** https://youtu.be/AzR_jCgFKh8
 - **Published:** 2026-12-01
 - **Length:** 06:44
@@ -34,14 +17,14 @@ One entry per video: what it covers, where it lives, what it links to. Written b
 - **Questions it answers:** How do I install the HubSpot Agent CLI and log in? · How do I create a HubSpot service key and choose its scopes? · How do I find stale deals in HubSpot with an AI agent and the CLI? · Can an agent create HubSpot follow-up tasks with a dry run first? · How do I save an agent's work as a script I can rerun without the agent?
 - **Chapters:** 00:00 Why use the HubSpot Agent CLI instead of repeat agent runs · 00:27 Clone the HubSpot Agent CLI exercise in VS Code · 01:06 Install the HubSpot Agent CLI and restart the shell · 01:32 Log in to HubSpot from the CLI and approve scopes · 02:32 Install agent skills for the HubSpot Agent CLI · 03:03 Create a HubSpot service key with deals, contacts and owners scopes · 03:53 Seed example deals in HubSpot with the exercise script · 04:17 Find stale deals and create follow-up tasks with a dry run · 05:23 Check the new HubSpot tasks and the saved script · 05:39 Change the stale-deal window from 14 to 7 days · 05:59 Rerun the saved script without the agent
 - **Links used:** [Create a free HubSpot developer account](https://app.hubspot.com/signup-hubspot/developers), [HubSpot Agent CLI guide](https://developers.hubspot.com/docs/developer-tooling/local-development/agent-cli/guide), [HubSpot Agent CLI public beta announcement](https://developers.hubspot.com/changelog/hubspot-agent-cli-available-in-public-beta), [HubSpot MCP server: connect your AI tools](https://developers.hubspot.com/ai-tools/mcp), [Join the HubSpot builder and developer community](https://developers.hubspot.com/community), [Read the walkthrough: HubSpot's CRM is going headless (blog)](https://developers.hubspot.com/blog/hubspots-crm-is-going-headless-now-choose-your-own-adventure), [Subscribe to HubSpot Developers](https://www.youtube.com/@HubSpotDevelopers?sub_confirmation=1), [Try the exercise yourself (GitHub)](https://github.com/hubspotdev/builder-exercises/tree/main)
-- **Related:** agents-2 (the previous video: stale deals with Claude)
+- **Related:** final-agents-2-full-4k (the previous video: stale deals with Claude)
 <!-- /video:agentcli -->
 
 <!-- video:final-agents-2-full-4k -->
 ### HubSpot Is Going Headless: Run Your CRM From Claude
 
 - **Slug:** `final-agents-2-full-4k` · **Channel:** HubSpot Developers · **Series:** HubSpot Is Going Headless
-- **Status:** scheduled (private until 2026-12-01)
+- **Status:** published
 - **YouTube:** https://youtu.be/NYf49WmdGAI
 - **Published:** 2026-12-01
 - **Length:** 04:26
@@ -51,7 +34,7 @@ One entry per video: what it covers, where it lives, what it links to. Written b
 - **Questions it answers:** How do I connect Claude to HubSpot? · Which scopes should the HubSpot connector get? · Can Claude create deals in HubSpot? · How do I find stale deals in HubSpot with an AI agent? · Can I schedule a recurring HubSpot task in Claude?
 - **Chapters:** 00:00 HubSpot is going headless: agents in Claude · 00:26 Connect Claude to HubSpot with the connector · 01:00 Choose the connector's scopes · 01:33 Create HubSpot deals from a Claude prompt · 02:21 Find stale deals and add follow-up tasks · 03:25 Schedule the stale-deal check in Claude · 04:00 Next: the HubSpot Agent CLI
 - **Links used:** [Create a free HubSpot developer account](https://app.hubspot.com/signup-hubspot/developers), [Get the HubSpot connector for Claude](https://www.hubspot.com/claude/connector), [How the HubSpot MCP server works (docs)](https://developers.hubspot.com/docs/build-with-ai/remote-mcp-server), [HubSpot Agent CLI guide](https://developers.hubspot.com/docs/developer-tooling/local-development/agent-cli/guide), [HubSpot MCP server: connect your AI tools](https://developers.hubspot.com/ai-tools/mcp), [Install the HubSpot connector in Claude](https://claude.ai/directory/connectors/hubspot), [Join the HubSpot builder and developer community](https://developers.hubspot.com/community), [Read the walkthrough: HubSpot's CRM is going headless (blog)](https://developers.hubspot.com/blog/hubspots-crm-is-going-headless-now-choose-your-own-adventure), [Subscribe to HubSpot Developers](https://www.youtube.com/@HubSpotDevelopers?sub_confirmation=1), [Try the exercise yourself (GitHub)](https://github.com/hubspotdev/builder-exercises/tree/main)
-- **Related:** agentcli (next, not published yet)
+- **Related:** agentcli (the next video: the HubSpot Agent CLI)
 <!-- /video:final-agents-2-full-4k -->
 
 <!-- video:whose-permissions-do-apps-use-in-hubspot -->
@@ -68,5 +51,5 @@ One entry per video: what it covers, where it lives, what it links to. Written b
 - **Questions it answers:** Whose permissions does a HubSpot app use? · Can a user-level app do more than I can? · How do I see what an AI assistant changed in HubSpot? · What does a service key have access to? · Where do I find the API calls an app or service key made?
 - **Chapters:** 00:00 Whose permissions does a HubSpot app use? · 00:14 User-level apps can't exceed your HubSpot permissions · 00:52 Find an assisted-by app in the HubSpot audit log · 01:05 HubSpot connectors for Claude, ChatGPT, Gemini and Copilot · 01:40 Service keys: permissions independent of any user · 01:52 Apps that act on their own for the whole account · 02:11 See API calls in service key and app request logs · 02:24 HubSpot Agent CLI: sign in as you or use a service key · 02:49 Recap: whose permissions is it using?
 - **Links used:** [Create a free HubSpot developer account](https://app.hubspot.com/signup-hubspot/developers), [How user-level access works for apps (docs)](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/authentication/user-level-apps), [HubSpot AI connectors (Claude, ChatGPT, Copilot, Gemini)](https://www.hubspot.com/ai-tools), [HubSpot Agent CLI guide](https://developers.hubspot.com/docs/developer-tooling/local-development/agent-cli/guide), [HubSpot MCP server: connect your AI tools](https://developers.hubspot.com/ai-tools/mcp), [HubSpot app scopes (docs)](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/authentication/scopes), [HubSpot connector for Claude](https://www.hubspot.com/claude/connector), [Join the HubSpot builder and developer community](https://developers.hubspot.com/community), [Make API requests with a service key (docs)](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/authentication/account-service-keys), [Read the walkthrough: HubSpot's CRM is going headless (blog)](https://developers.hubspot.com/blog/hubspots-crm-is-going-headless-now-choose-your-own-adventure), [Subscribe to HubSpot Developers](https://www.youtube.com/@HubSpotDevelopers?sub_confirmation=1)
-- **Related:** agents-2, agentcli
+- **Related:** final-agents-2-full-4k, agentcli
 <!-- /video:whose-permissions-do-apps-use-in-hubspot -->
