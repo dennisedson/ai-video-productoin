@@ -124,7 +124,7 @@ SKILL = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 ROOT = os.path.abspath(os.path.join(SKILL, "..", "..", ".."))                               # the project, for <project>/.claude/skills/youtube-edit
 def stage(src, dst):
     os.makedirs(os.path.dirname(dst), exist_ok=True)
-    if os.path.exists(src) and not os.path.exists(dst):
+    if os.path.isfile(src) and not os.path.exists(dst):   # files only: a folder (shared/sfx/voices) is not an asset
         shutil.copy(src, dst)
 # THE VIDEO FONT: the three 7 KB DMSans-400/500/700 files in the skill's own assets/fonts, with the stack below. They are
 # glyph subsets, so Chrome draws the text in the system face (San Francisco on a Mac) with these exact metrics, and that
