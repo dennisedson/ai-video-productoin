@@ -6,18 +6,19 @@
 Reads and writes videos/<name>/ through core.py; starts `yt` commands and Claude runs as background jobs. Binds to
 127.0.0.1 only. Every POST and PUT needs the header X-Studio: 1. Paths stay inside the video's folder.
 """
-import base64, json, mimetypes, os, re, shlex, sys, uuid
+import base64, json, mimetypes, os, re, shlex, shutil, subprocess, sys, threading, time, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs, unquote
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import core
+import core, costs, scenes
 
 WEB = os.path.join(HERE, "web")
 PIPE = os.path.dirname(HERE)
 EDITABLE_EXTRA = ("notes.txt", "PAPER-CUT.md", "CHECKPOINT-B.md")
 READ_ONLY = ("youtube/YOUTUBE.md",)
+_actions = threading.Lock()
 
 
 def config():
@@ -90,6 +91,7 @@ def detail(name):
     v = core.load_video(name); st = core.state(name)
     w = core.video_dir(name)
     ph = core.current_phase(name, v, st)
+    cut = (core._read(os.path.join(w, "cut-map.json"), None) or {}).get("flat_duration")
     return {"video": v, "phase": ph, "stage": (st or {}).get("stage", ""),
             "history": (st or {}).get("history", [])[-8:],
             "phases": core.PHASES, "progress": v.get("phases", {}),
@@ -97,11 +99,272 @@ def detail(name):
             "questions": core.questions(name), "jobs": core.jobs(name, 12), "reviews": reviews(name),
             "raw": sorted(os.listdir(os.path.join(w, "raw"))) if os.path.isdir(os.path.join(w, "raw")) else [],
             "split": core.split_proposal(name), "materials": core.materials(name), "all_series": [x["title"] for x in core.all_series()],
-            "length": dict(zip(("target", "max"), core.profile_length(v.get("profile"))), minutes=core.estimate_minutes(name))}
+            "length": dict(zip(("target", "max"), core.profile_length(v.get("profile"))), minutes=core.estimate_minutes(name),
+                           source="cut" if cut else "script"),
+            "first": {"%s/%s" % (p["id"], s["id"]): first_state(name, v, p["id"], s["id"]) for p in core.PHASES for s in p["steps"] if s.get("first")},
+            "route": scenes.route(name), "scenes": scenes.load(name), "working": working(name, st), "now": time.time(),
+            "make": scenes.make_state(name) if scenes.route(name) == "scenes" else None, "cost": costs.summary(name),
+            "pending_answers": [dict(id=q["id"], waiting=asker_running(name, q)) for q in core.pending_answers(name)]}
+
+
+# ---- answers: what Dennis answers goes back to Claude ---------------------------------------------------------------
+_answers = threading.Lock()
+
+
+def asker_running(name, q):
+    try:
+        return bool(q.get("job")) and core.job(name, q["job"])["running"] and q["job"] in core._procs
+    except (KeyError, ValueError):
+        return False
+
+
+def send_answers(name, ids=None, where=None):
+    """One run that acts on answered questions (all that are waiting, or these ids); the asking run must have ended."""
+    with _answers:
+        qs = [q for q in core.pending_answers(name) if (ids is None or q["id"] in ids) and not asker_running(name, q)]
+        if not qs:
+            raise ValueError("no answers waiting to go to Claude")
+        asked = {}
+        for q in qs:
+            try:
+                asked.setdefault(q.get("job") or "", core.job(name, q["job"]) if q.get("job") else {})
+            except (KeyError, ValueError):
+                asked[q.get("job") or ""] = {}
+        first = next((j for j in asked.values() if j), {})
+        if not where:
+            where = {k: first[k] for k in ("phase", "step") if first.get(k)}
+        runs = "; ".join('"%s" (%s)' % (j.get("label", ""), j.get("started", "")) for j in asked.values() if j) or "a run or a stage"
+        lines = []
+        for i, q in enumerate(qs, 1):
+            opts = " | ".join(q.get("options") or [])
+            lines.append("%d. %s%s\n   His answer (%s): %s" % (i, q["text"], ("\n   Options offered: " + opts) if opts else "", q.get("answered", ""), q["answer"]))
+        st = core.state(name) or {}
+        prompt = fill(open(os.path.join(HERE, "prompts", "answers.md")).read(),
+                      {"name": name, "runs": runs, "answers": "\n".join(lines), "stage": st.get("stage") or "not started",
+                       "profile": core.load_video(name).get("profile") or "hubspot"})
+        jid = core.start_job(name, "answers", claude_argv(prompt), label="Your answers (%d)" % len(qs), where=where)
+        core.mark_sent(name, {q["id"] for q in qs}, jid)
+    return {"job": jid, "sent": len(qs)}
+
+
+def auto_answers(name, *_):
+    """When every question a finished run asked has an answer, those answers go to Claude on their own."""
+    by = {}
+    for q in core.pending_answers(name):
+        if q.get("job"):
+            by.setdefault(q["job"], []).append(q)
+    out = None
+    for jid, qs in by.items():
+        if any(asker_running(name, q) for q in qs):
+            continue
+        if any(x.get("job") == jid and not (x.get("answer") or "").strip() for x in core.questions(name)):
+            continue
+        try:
+            out = send_answers(name, {q["id"] for q in qs})
+        except ValueError:
+            pass
+    return out
+
+
+core.on_job_done.append(auto_answers)
+
+
+def working(name, st):
+    jobs, took = core.jobs(name, 40), {}
+    for j in jobs:
+        if j.get("t0") and j.get("t1"):
+            took.setdefault(j.get("label"), []).append(j["t1"] - j["t0"])
+    out = []
+    for j in jobs:
+        if j["running"] and j["id"] in core._procs and j.get("kind") != "chat":
+            ds = sorted(took.get(j.get("label"), []))
+            out.append({"id": j["id"], "kind": j["kind"], "label": j.get("label", ""), "phase": j.get("phase", ""), "step": j.get("step", ""),
+                        "t0": j.get("t0") or 0, "typical": round(ds[len(ds) // 2]) if ds else None})
+    stage = (st or {}).get("stage", "")
+    if stage in core.BUSY:
+        at = next((h.get("at", "") for h in reversed((st or {}).get("history", [])) if h.get("stage") == stage), "")
+        try:
+            t0 = time.mktime(time.strptime(at, "%Y-%m-%d %H:%M:%S"))
+        except ValueError:
+            t0 = 0
+        typ = core.stage_typical(stage)            # this Mac's earlier runs of the stage: an estimate, never a measurement
+        out.append({"id": "stage-" + stage, "kind": "stage", "label": stage, "stage": stage, "t0": t0,
+                    "typical": round(typ[0]) if typ else None, "runs": typ[1] if typ else 0})
+    return out
 
 
 def fill(template, values):
     return re.sub(r"\{(\w+)\}", lambda m: str(values.get(m.group(1), m.group(0))), template)
+
+
+def step_of(b):
+    try:
+        ph = core.phase(b.get("phase"))
+    except KeyError:
+        return {}
+    st = next((s for s in ph.get("steps", []) if s["id"] == b.get("step")), None)
+    return {"phase": ph["id"], "step": st["id"], "step_title": st["title"]} if st else {"phase": ph["id"]}
+
+
+def form_job(name, ph, form, fields, where, label=None, extra=None, first=False):
+    if form.get("action"):
+        argv, lab = action(name, form["action"], fields)
+        return core.start_job(name, "action", argv, label=label or lab, where=where, extra=extra)
+    v = core.load_video(name); target, mx = core.profile_length(v.get("profile"))
+    req = fill(form["prompt"], fields).replace("<name>", name).replace("<profile>", v.get("profile") or "hubspot")
+    if first:
+        req = "This is the first pass on this step: do the whole step so Dennis only has to refine it.\n" + req
+    title = ph["title"] + (" (step: %s)" % where["step_title"] if where.get("step_title") else "")
+    prompt = fill(open(os.path.join(HERE, "prompts", "form.md")).read(),
+                  {"name": name, "phase_title": title, "profile": v.get("profile") or "hubspot", "request": req,
+                   "target": "%g" % target, "max": "%g" % mx})
+    return core.start_job(name, "request", claude_argv(prompt), label=label or form["label"], where=where, extra=extra)
+
+
+_firsts = threading.Lock()
+
+
+def first_pass(pid, sid):
+    try:
+        return next((s.get("first") for s in core.phase(pid).get("steps", []) if s["id"] == sid), None)
+    except KeyError:
+        return None
+
+
+def first_state(name, v, pid, sid):
+    f = first_pass(pid, sid) or {}
+    jid = ((v.get("phases", {}).get(pid) or {}).get("first") or {}).get(sid, "")
+    touched = [d for d in f.get("writes", []) if not core.untouched(name, d, v)]
+    src = f.get("stale_from")
+    if touched:
+        why = "you've changed %s since Claude last wrote it" % " and ".join(touched)
+    elif src and core.blank(name, src, v):
+        why = "%s is still the template" % src
+    elif src:
+        st = os.path.getmtime(core.inside(name, src))
+        fresh = all(os.path.isfile(core.inside(name, d)) and os.path.getmtime(core.inside(name, d)) >= st for d in f.get("writes", []))
+        why = "it's up to date with %s" % src if fresh else ""
+    else:
+        why = "it ran already" if jid else ""
+    out = {"job": jid, "auto": not why, "why": why}
+    if jid:
+        out.update(job_brief(name, jid, with_reply=not (f.get("writes") or f.get("adds"))))
+    fx = ((v.get("phases", {}).get(pid) or {}).get("fix") or {}).get(sid) or {}
+    if jid and fx.get("of") == jid:
+        out["fix"] = dict(job_brief(name, fx["job"], with_reply=True), job=fx["job"])
+    return out
+
+
+def job_brief(name, jid, with_reply=False):
+    j = core._read(os.path.join(core._jdir(name), jid + ".json"), None) or {}
+    out = {"running": j.get("exit", 0) is None, "started": j.get("started", ""), "exit": j.get("exit"), "undo": bool(j.get("backup"))}
+    if with_reply and j.get("kind") == "request" and j.get("exit") == 0:
+        try:
+            out["reply"] = claude_result(open(os.path.join(core._jdir(name), jid + ".log"), errors="replace").read()[-60000:])[0][:4000]
+        except OSError:
+            pass
+    return out
+
+
+def backup_docs(name, docs, v):
+    keep = [d for d in dict.fromkeys(docs) if os.path.isfile(core.inside(name, d)) and not core.blank(name, d, v)]
+    if not keep:
+        return {}
+    backup = "studio/before/%s-%s" % (time.strftime("%Y%m%d-%H%M%S"), uuid.uuid4().hex[:4])
+    for d in keep:
+        dst = core.inside(name, backup + "/" + d)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copyfile(core.inside(name, d), dst)
+    return {"backup": backup, "restore": keep}
+
+
+def step_context(name, where):
+    if not where.get("step"):
+        return ""
+    ph = core.phase(where["phase"])
+    st = next(s for s in ph["steps"] if s["id"] == where["step"])
+    out = "\n\nDennis is looking at the studio step \"%s\" (%s): %s\n" % (st["title"], ph["title"], st.get("instructions", ""))
+    runs = [j for j in core.jobs(name, 40) if j.get("phase") == where["phase"] and j.get("step") == where["step"]
+            and j.get("kind") in ("request", "notes", "answers") and j.get("exit") == 0][:2]
+    for j in reversed(runs):
+        try:
+            reply = claude_result(core.job(name, j["id"])["log"])[0].strip()
+        except (KeyError, ValueError):
+            continue
+        if reply:
+            out += "\nThe page shows him this reply from \"%s\" (%s):\n<<<\n%s\n>>>\n" % (j.get("label", ""), j.get("started", ""), reply[:3000])
+    if runs:
+        out += "When he refers to these notes or items by number, he means the replies above.\n"
+    return out
+
+
+def start_fix(name, pid, sid, note):
+    docs = (first_pass(pid, sid) or {}).get("fix")
+    if not docs:
+        raise ValueError("this step has no check to fix from")
+    with _firsts:
+        v = core.load_video(name)
+        cid = ((v.get("phases", {}).get(pid) or {}).get("first") or {}).get(sid)
+        if not cid:
+            raise ValueError("there's no check on this step yet")
+        c = core.job(name, cid)
+        if c["running"]:
+            raise ValueError("wait for the check to finish")
+        check = claude_result(c["log"])[0].strip()
+        if not check:
+            raise ValueError("the check left no notes to fix from")
+        ph, where = core.phase(pid), step_of({"phase": pid, "step": sid})
+        req = fill(open(os.path.join(HERE, "prompts", "fix.md")).read(),
+                   {"docs": ", ".join(docs), "check": check, "note": str(note or "").strip() or "nothing", "name": name})
+        extra = dict(backup_docs(name, docs, v), fix=True)
+        jid = form_job(name, ph, {"label": "Fix what the check found", "prompt": req}, {}, where, extra=extra)
+        v = core.load_video(name)
+        v.setdefault("phases", {}).setdefault(pid, {"done": []}).setdefault("fix", {})[sid] = {"job": jid, "of": cid}
+        core.save_video(name, v)
+    return {"job": jid}
+
+
+def start_first(name, pid, sid, auto):
+    f = first_pass(pid, sid)
+    if not f:
+        raise ValueError("no first pass for %s/%s" % (pid, sid))
+    with _firsts:
+        v = core.load_video(name)
+        if auto:
+            if pid != core.current_phase(name, v):
+                return {"skipped": "the video isn't in this stage"}
+            st = first_state(name, v, pid, sid)
+            if not st["auto"]:
+                return {"skipped": st["why"]}
+        ph, where = core.phase(pid), step_of({"phase": pid, "step": sid})
+        extra = dict(backup_docs(name, f.get("writes", []) + f.get("adds", []), v), first=True)
+        if f.get("action"):
+            argv, label = action(name, f["action"], f.get("args"))
+            jid = core.start_job(name, "action", argv, label="First pass: " + label, where=where, extra=extra)
+        else:
+            form = next(x for x in ph["forms"] if x["id"] == f["form"])
+            target, mx = core.profile_length(v.get("profile"))
+            fields = {k: fill(str(x), {"target": "%g" % target, "max": "%g" % mx}) for k, x in (f.get("fields") or {}).items()}
+            jid = form_job(name, ph, form, fields, where, label="First pass: " + form["label"], extra=extra, first=True)
+        v = core.load_video(name)
+        v.setdefault("phases", {}).setdefault(pid, {"done": []}).setdefault("first", {})[sid] = jid
+        core.save_video(name, v)
+    return {"job": jid}
+
+
+def restore(name, jid):
+    j = core.job(name, jid)
+    if j["running"]:
+        raise ValueError("wait for the run to finish")
+    if not str(j.get("backup", "")).startswith("studio/before/"):
+        raise ValueError("this run kept no copy to put back")
+    done = []
+    for d in j.get("restore", []):
+        src = core.inside(name, j["backup"] + "/" + d)
+        if d in core.DOCS and os.path.isfile(src):
+            shutil.copyfile(src, core.inside(name, d))
+            core.mark_edited(name, d); done.append(d)
+    return done
 
 
 # ---- actions: the only commands the page can start ------------------------------------------------------------------
@@ -140,6 +403,194 @@ def pick(name, what, index):
     core._write(p, m)
 
 
+HEYGEN_MODES = ("avatar", "voice")
+HEYGEN_ENGINES = ("turbo", "avatar_v", "avatar_iv", "avatar_iii")
+HEYGEN_MAX_TEXT = 2000
+_HG_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+_HG_SECS = re.compile(r"^\d+(?:\.\d+)?$")
+
+
+def last_json(text):
+    for chunk in [text or ""] + [l for l in reversed((text or "").splitlines()) if l.strip().startswith("{")]:
+        try:
+            j = json.loads(chunk)
+        except ValueError:
+            continue
+        if isinstance(j, dict):
+            return j
+    return None
+
+
+def heygen_allowed(name):
+    profile = core.load_video(name).get("profile") or ""
+    if profile != "hubspot":
+        raise ValueError("HeyGen is HubSpot's license, for hubspot videos only (this one's profile: %s)" % (profile or "none"))
+
+
+def heygen(name, op, *args, timeout=60):
+    try:
+        r = subprocess.run(yt_argv("heygen", op, name, *args, "--json"), capture_output=True, encoding="utf-8", errors="replace",
+                           timeout=timeout, cwd=core.ROOT, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        raise ValueError("yt heygen %s took over %d s" % (op, timeout))
+    except OSError as e:
+        raise ValueError("can't run yt heygen %s: %s" % (op, e))
+    j = last_json(r.stdout)
+    if r.returncode == 0 and j is not None and j.get("ok") is not False:
+        return j
+    if j and j.get("error"):
+        raise ValueError(str(j["error"]))
+    tail = ((r.stderr or "").strip() or (r.stdout or "").strip()).splitlines()
+    raise ValueError("yt heygen %s %s%s" % (op, "failed (exit %d)" % r.returncode if r.returncode else "printed no JSON",
+                                           (": " + tail[-1][-300:]) if tail else ""))
+
+
+def heygen_id(x):
+    lid = str(x or "")
+    if not re.match(r"^h\d+$", lid):
+        raise ValueError("not a HeyGen line: %r" % (x,))
+    return lid
+
+
+def heygen_secs(x, what):
+    s = str(x).strip()
+    if not _HG_SECS.match(s):
+        raise ValueError("%s in seconds, like 130.5 (got %r)" % (what, x))
+    return ("%.3f" % float(s)).rstrip("0").rstrip(".")
+
+
+def heygen_range(x):
+    m = re.match(r"^\s*(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*$", str(x))
+    if not m or float(m.group(1)) >= float(m.group(2)):
+        raise ValueError("the part to replace as A-B in seconds, A before B (got %r)" % (x,))
+    return "%s-%s" % (heygen_secs(m.group(1), "A"), heygen_secs(m.group(2), "B"))
+
+
+def heygen_pick(b, modes):
+    out = []
+    if b.get("mode"):
+        if b["mode"] not in modes:
+            raise ValueError("mode: %s" % " or ".join(modes))
+        out += ["--mode", b["mode"]]
+    for k in ("avatar", "voice"):
+        if b.get(k):
+            if not _HG_ID.match(str(b[k])):
+                raise ValueError("not a HeyGen %s: %r" % (k, b[k]))
+            out += ["--" + k, str(b[k])]
+    if b.get("engine"):
+        if b["engine"] not in HEYGEN_ENGINES:
+            raise ValueError("engine: %s" % ", ".join(HEYGEN_ENGINES))
+        out += ["--engine", b["engine"]]
+    return out
+
+
+def heygen_place(b, need_at):
+    out = []
+    if b.get("at") not in (None, ""):
+        out += ["--at", heygen_secs(b["at"], "the time")]
+    elif need_at:
+        raise ValueError("the time to place it at, in seconds")
+    if b.get("replace") not in (None, ""):
+        out += ["--replace", heygen_range(b["replace"])]
+    return out
+
+
+def heygen_lines_file(name):
+    data = core._read(core.inside(name, "heygen/lines.json"), {})
+    lines = data.get("lines") if isinstance(data, dict) else None
+    return [l for l in lines if isinstance(l, dict)] if isinstance(lines, list) else []
+
+
+def heygen_running(name):
+    out = {}
+    for j in core.jobs(name, 40):
+        a = j.get("argv") or []
+        if j.get("kind") == "action" and j["running"] and j["id"] in core._procs and "heygen" in a and len(a) > a.index("heygen") + 3:
+            i = a.index("heygen")
+            out[a[i + 3]] = a[i + 1]
+    return out
+
+
+def heygen_uses(name):
+    """A scenes video's lines in the cut: {line id: (scene number, label)}; the rest are tests and older takes."""
+    if scenes.route(name) != "scenes":
+        return None
+    rows = scenes.make_state(name)["rows"]
+    spec = (core._read(os.path.join(core.video_dir(name), "scenes-cut.json"), {}) or {}).get("scenes") or {}
+    uses = {}
+    for r in rows:
+        x = spec.get(r["key"]) if isinstance(spec.get(r["key"]), dict) else {}
+        if r.get("line") and not x.get("skip"):
+            uses[r["line"]] = (r["n"], "Scene %d · %s" % (r["n"], r["section"]))
+        for bt in x.get("beats") or []:
+            if bt.get("line") and not x.get("skip"):
+                uses.setdefault(bt["line"], (r["n"], "Scene %d · %s (part of it)" % (r["n"], r["section"])))
+    return uses
+
+
+def heygen_lines(name):
+    heygen_allowed(name)
+    try:
+        out = heygen(name, "lines")
+    except ValueError as e:
+        out = {"ok": False, "lines": heygen_lines_file(name), "error": str(e)}
+    out.setdefault("lines", []); out.setdefault("cover", [])
+    out["running"] = heygen_running(name)
+    uses = heygen_uses(name)
+    if uses is not None:                     # a scenes video: say which scene each line is, and which aren't in the video
+        out["scenes_video"] = True
+        for l in out["lines"]:
+            if isinstance(l, dict) and l.get("id") in uses:
+                l["scene"], l["in_cut"] = uses[l["id"]]
+    return out
+
+
+def heygen_op(name, op, b):
+    heygen_allowed(name)
+    if op == "use":
+        if b.get("mode") not in HEYGEN_MODES + ("off",):
+            raise ValueError("mode: avatar, voice or off")
+        return heygen(name, "use", *heygen_pick(b, HEYGEN_MODES + ("off",)))
+    if op == "say":
+        text = str(b.get("text") or "").strip()
+        if not text:
+            raise ValueError("what the line says, please")
+        if text.startswith("-"):
+            raise ValueError("start the line with a word, not a dash")
+        if len(text) > HEYGEN_MAX_TEXT:
+            raise ValueError("a HeyGen line is a sentence or two; this one is %d characters" % len(text))
+        return heygen(name, "say", text, *heygen_pick(b, HEYGEN_MODES), *heygen_place(b, False))
+    lid = heygen_id(b.get("line"))
+    if lid in heygen_running(name):
+        raise ValueError("%s is busy; wait for it to finish" % lid)
+    return heygen(name, "drop", lid)
+
+
+def heygen_action(name, act, a):
+    heygen_allowed(name)
+    lid, op = heygen_id(a.get("line")), act.split("-", 1)[1]
+    if any(j["running"] and j["id"] in core._procs and "Make the scenes" in j.get("label", "") for j in core.jobs(name, 20)):
+        raise ValueError("HeyGen is making this video's scenes; wait for it to finish")
+    running = heygen_running(name)
+    if lid in running:
+        raise ValueError("%s is busy (%s); wait for it to finish" % (lid, running[lid]))
+    if op == "make":
+        if a.get("confirm") != lid:
+            raise ValueError("making a line spends HeyGen credits: confirm it in the studio")
+        line = next((l for l in heygen_lines_file(name) if l.get("id") == lid), None)
+        if line is None:
+            raise ValueError("no line %s" % lid)
+        if line.get("status") not in ("draft", "failed"):
+            raise ValueError("%s is %s; only a draft or a failed line is made" % (lid, line.get("status")))
+        return yt_argv("heygen", "make", name, lid, "--yes", "--json"), "HeyGen: make %s" % lid
+    if any(o in ("place", "unplace") for o in running.values()):
+        raise ValueError("the cut is being rebuilt for another line; wait for it to finish")
+    if op == "place":
+        where = heygen_place(a, True)
+        return yt_argv("heygen", "place", name, lid, *where, "--json"), "HeyGen: place %s at %s s" % (lid, where[1])
+    return yt_argv("heygen", "unplace", name, lid, "--json"), "HeyGen: unplace %s" % lid
+
+
 def action(name, act, args):
     """(argv, label) for an action, after any file changes it makes; ValueError for anything not on the list."""
     w = core.video_dir(name)
@@ -155,6 +606,27 @@ def action(name, act, args):
         return yt_argv(*parts), act
     if act == "shorten":
         return yt_argv("shorten", name, *(["--hubspot"] if a.get("hubspot") or core.load_video(name).get("profile") == "hubspot" and not core.load_video(name).get("legacy") else [])), "shorten"
+    if act in ("scenes-quote", "scenes-preview"):
+        if act == "scenes-quote":
+            heygen_allowed(name)
+        busy = [j for j in core.jobs(name, 20) if j["running"] and j["id"] in core._procs and any(k in j.get("label", "") for k in ("Quote the scenes", "Make the scenes"))]
+        if busy and act == "scenes-quote":
+            raise ValueError("HeyGen is busy with this video's scenes; wait for it to finish")
+        if act == "scenes-preview" and any(j["running"] and j["id"] in core._procs and j.get("label") == "Put the preview together" for j in core.jobs(name, 20)):
+            raise ValueError("the preview is being put together already; it shows at the top of this page when it's ready")
+        return ([sys.executable, os.path.join(HERE, "scenes.py"), "heygen-quote" if act == "scenes-quote" else "preview", name],
+                "Quote the scenes with HeyGen" if act == "scenes-quote" else "Put the preview together")
+    if act == "scenes-make":
+        heygen_allowed(name)
+        if any(j["running"] and j["id"] in core._procs and any(k in j.get("label", "") for k in ("Quote the scenes", "Make the scenes", "HeyGen: make")) for j in core.jobs(name, 20)):
+            raise ValueError("HeyGen is busy with this video's scenes; wait for it to finish")
+        ms = scenes.make_state(name)
+        if not ms["to_make"]:
+            raise ValueError("nothing to make: get the quotes first")
+        if str(a.get("confirm")) != scenes.credits_text(ms["credits"]):
+            raise ValueError("the quote is now about %s credits: look at it again before making" % scenes.credits_text(ms["credits"]))
+        return [sys.executable, os.path.join(HERE, "scenes.py"), "heygen-make", name, "--confirm", scenes.credits_text(ms["credits"])], \
+            "Make the scenes with HeyGen (%d, about %s credits)" % (ms["to_make"], scenes.credits_text(ms["credits"]))
     if act == "sheets":
         return [sys.executable, os.path.join(HERE, "script_sheets.py"), name], "teleprompter and recording sheet"
     if act == "finder-raw":
@@ -186,6 +658,8 @@ def action(name, act, args):
     if act in ("pick-title", "pick-thumb"):
         pick(name, "title" if act == "pick-title" else "thumb", int(a.get("index", 0)))
         return yt_argv("youtube", name), "pick and rebuild"
+    if act in ("heygen-make", "heygen-place", "heygen-unplace"):
+        return heygen_action(name, act, a)
     raise ValueError("not an action: %r" % act)
 
 
@@ -240,7 +714,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.media(path[len("/media/"):])
             if path == "/api/videos":
                 if method == "GET":
-                    return self.send(200, {"videos": core.list_videos(), "phases": [{"id": p["id"], "title": p["title"], "where": p.get("where")} for p in core.PHASES]})
+                    vids = core.list_videos()
+                    for v in vids:
+                        v["cost"] = costs.short(v["name"])
+                    return self.send(200, {"videos": vids, "phases": [{"id": p["id"], "title": p["title"], "where": p.get("where")} for p in core.PHASES]})
                 b = self.body()
                 name = core.slug(b.get("name") or b.get("title") or "")
                 if not name:
@@ -290,6 +767,8 @@ class Handler(BaseHTTPRequestHandler):
     def video_route(self, method, name, rest, qs):
         if rest == "" and method == "GET":
             return self.send(200, detail(name))
+        if rest == "cost":
+            return self.send(200, costs.set_final(name, self.body()) if method == "POST" else costs.summary(name))
         if rest == "doc":
             rel = (qs.get("path") or [""])[0]
             if rel not in all_docs():
@@ -302,6 +781,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("%s is generated; change it with a request" % rel)
             os.makedirs(os.path.dirname(p), exist_ok=True)
             open(p, "w").write(self.body().get("text", ""))
+            core.mark_edited(name, rel)
             return self.send(200, {"saved": rel})
         if rest == "phase" and method == "POST":
             b = self.body(); v = core.load_video(name); pid = b.get("phase")
@@ -327,6 +807,10 @@ class Handler(BaseHTTPRequestHandler):
             if b.get("ask"):
                 return self.send(200, core.ask(name, b["ask"], b.get("options"), frm="dennis"))
             q = core.answer(name, b["id"], b.get("answer", ""))
+            if not q.get("action"):
+                sent = auto_answers(name)
+                if sent:
+                    q["sent_run"] = sent
             if q.get("action") == "split":
                 prop = core.split_proposal(name)
                 if prop and prop.get("status") == "proposed":
@@ -392,23 +876,35 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, {"frame": "review/comments/%s.png" % cid})
         if rest == "action" and method == "POST":
             b = self.body()
-            argv, label = action(name, b.get("action", ""), b.get("args"))
-            return self.send(200, {"job": core.start_job(name, "action", argv, label=label)})
+            with _actions:
+                argv, label = action(name, b.get("action", ""), b.get("args"))
+                jid = core.start_job(name, "action", argv, label=label, where=step_of(b))
+            return self.send(200, {"job": jid})
+        if rest == "heygen" and method == "GET":
+            heygen_allowed(name)
+            return self.send(200, heygen(name, "list", *(["--refresh"] if (qs.get("refresh") or [""])[0] == "1" else []), timeout=180))
+        if rest == "heygen/lines" and method == "GET":
+            return self.send(200, heygen_lines(name))
+        m = re.match(r"^heygen/(use|say|drop)$", rest)
+        if m and method == "POST":
+            return self.send(200, heygen_op(name, m.group(1), self.body()))
         if rest == "request" and method == "POST":
             b = self.body(); ph = core.phase(b.get("phase", ""))
             form = next((f for f in ph.get("forms", []) if f["id"] == b.get("form")), None)
             if not form:
                 raise ValueError("no such form")
             fields = {k: str(v) for k, v in (b.get("fields") or {}).items()}
-            if form.get("action"):
-                argv, label = action(name, form["action"], fields)
-                return self.send(200, {"job": core.start_job(name, "action", argv, label=label)})
-            v = core.load_video(name)
-            req = fill(form["prompt"], fields).replace("<name>", name).replace("<profile>", v.get("profile") or "hubspot")
-            prompt = fill(open(os.path.join(HERE, "prompts", "form.md")).read(),
-                          {"name": name, "phase_title": ph["title"], "profile": v.get("profile") or "hubspot", "request": req,
-                           "target": "%g" % core.profile_length(v.get("profile"))[0], "max": "%g" % core.profile_length(v.get("profile"))[1]})
-            return self.send(200, {"job": core.start_job(name, "request", claude_argv(prompt), label=form["label"])})
+            return self.send(200, {"job": form_job(name, ph, form, fields, step_of(b))})
+        if rest == "first" and method == "POST":
+            b = self.body()
+            return self.send(200, start_first(name, b.get("phase", ""), b.get("step", ""), bool(b.get("auto"))))
+        if rest == "scenes" or rest.startswith("scenes/"):
+            return self.send(200, self.scenes_route(method, name, rest[len("scenes"):].lstrip("/"), qs))
+        if rest == "fix" and method == "POST":
+            b = self.body()
+            return self.send(200, start_fix(name, b.get("phase", ""), b.get("step", ""), b.get("note", "")))
+        if rest == "restore" and method == "POST":
+            return self.send(200, {"restored": restore(name, str(self.body().get("job", "")))})
         if rest == "notes" and method == "POST":
             b = self.body(); review = b.get("review", "B")
             items = core.comments(name, review)
@@ -431,11 +927,14 @@ class Handler(BaseHTTPRequestHandler):
             for c in items:
                 c["sent"] = core.now()
             core.save_comments(name, review, items)
-            return self.send(200, {"job": core.start_job(name, "notes", claude_argv(prompt), label="notes for %s" % review)})
+            return self.send(200, {"job": core.start_job(name, "notes", claude_argv(prompt), label="notes for %s" % review, where=step_of(b))})
+        if rest == "answers" and method == "POST":
+            b = self.body()
+            return self.send(200, send_answers(name, set(b["ids"]) if b.get("ids") else None, step_of(b) or None))
         if rest == "chat":
             if method == "GET":
                 return self.send(200, {"messages": chat_messages(name)})
-            text = self.body().get("text", "").strip()
+            b = self.body(); text = b.get("text", "").strip()
             if not text:
                 raise ValueError("an empty message")
             v = core.load_video(name)
@@ -444,8 +943,9 @@ class Handler(BaseHTTPRequestHandler):
                 v["chat_session"] = str(uuid.uuid4()); core.save_video(name, v)
             sid = v["chat_session"]
             ph = core.phase(core.current_phase(name, v))
-            system = fill(open(os.path.join(HERE, "prompts", "chat.md")).read(), {"name": name, "phase_title": ph["title"],
+            system = fill(open(os.path.join(HERE, "prompts", "chat.md")).read(), {"name": name, "phase_title": ph["title"], "profile": v.get("profile") or "hubspot",
                           "target": "%g" % core.profile_length(v.get("profile"))[0], "max": "%g" % core.profile_length(v.get("profile"))[1]})
+            system += step_context(name, step_of(b))
             argv = claude_argv(text, (["--session-id", sid] if first else ["--resume", sid]) + ["--append-system-prompt", system])
             jid = core.start_job(name, "chat", argv, label="chat")
             msgs = core._read(chat_path(name), []) or []
@@ -455,10 +955,55 @@ class Handler(BaseHTTPRequestHandler):
         m = re.match(r"^jobs/([0-9a-f-]+)$", rest)
         if m and method == "GET":
             j = core.job(name, m.group(1))
-            if j.get("kind") in ("request", "notes", "chat") and not j["running"]:
+            if j.get("kind") in ("request", "notes", "answers", "chat") and not j["running"]:
                 j["reply"], j["cost"] = claude_result(j["log"])
+            if j.get("kind") == "action" and "heygen" in (j.get("argv") or []) and not j["running"]:
+                j["heygen"] = last_json(j["log"])
             return self.send(200, j)
         return self.send(404, {"error": "not found"})
+
+    def scenes_route(self, method, name, op, qs):
+        if method == "GET" and op == "":
+            return scenes.load(name)
+        if method != "POST":
+            raise ValueError("not a scenes call")
+        if op in ("file", "demo"):
+            fn = (qs.get("file") or [""])[0]; n = int(self.headers.get("Content-Length") or 0)
+            if not fn or not n:
+                raise ValueError("send a file")
+            key = (qs.get("scene") or [""])[0]
+            if op == "file":
+                scenes._scene(name, key)
+            rel = scenes.save_upload(name, fn, self.rfile, n)
+            if op == "demo":
+                scenes.set_demo(name, rel)
+            else:
+                scenes.attach(name, key, rel, (qs.get("note") or [""])[0])
+            return scenes.load(name)
+        b = self.body()
+        if op == "":
+            scenes.set_who(name, b.get("key", ""), b.get("who", ""))
+        elif op == "attach":
+            scenes.attach(name, b.get("scene", ""), b.get("file", ""), b.get("note"))
+        elif op == "says":
+            scenes.set_says(name, b.get("scene", ""), b.get("says", ""))
+        elif op == "file-note":
+            scenes.set_file_note(name, b.get("scene", ""), b.get("file", ""), b.get("note", ""))
+        elif op == "file-remove":
+            scenes.remove_file(name, b.get("scene", ""), b.get("file", ""))
+        elif op == "demo-use":
+            scenes.set_demo(name, b.get("file", ""))
+        elif op == "demo-note":
+            scenes.set_demo_note(name, b.get("note", ""))
+        elif op == "demo-remove":
+            scenes.set_demo(name, None)
+        elif op == "mode":
+            scenes.set_mode(name, b.get("mode", ""))
+        elif op == "approve":
+            scenes.approve(name, bool(b.get("yes", True)))
+        else:
+            raise ValueError("not a scenes call: %s" % op)
+        return scenes.load(name)
 
     def static(self, rel):
         p = os.path.realpath(os.path.join(WEB, rel))

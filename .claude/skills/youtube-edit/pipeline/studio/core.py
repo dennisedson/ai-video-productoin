@@ -17,6 +17,8 @@ SK = os.path.normpath(os.path.join(HERE, "..", ".."))
 ROOT = os.environ.get("STUDIO_ROOT") or os.path.normpath(os.path.join(SK, "..", "..", ".."))
 PHASES = json.load(open(os.path.join(HERE, "phases.json")))["phases"]
 PHASE_IDS = [p["id"] for p in PHASES]
+DOCS = sorted({d for p in PHASES for d in p.get("docs", [])})
+TEMPLATE_FOR = {"research.md": "research.md", "references.md": "references.md", "SCRIPT.md": "SCRIPT.md", "results.md": "results.md"}
 ORIGINS = ("colleague", "problem", "feature", "finished")
 REVIEWS = ("A", "B", "package")
 _NAME = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
@@ -178,13 +180,8 @@ def scaffold(name, origin, title="", series="", profile="hubspot", presenter="")
     os.makedirs(os.path.join(w, "raw"))
     for d in ("work", "snaps", "public", "review", "pipeline"):
         os.makedirs(os.path.join(w, d))
-    tpl = os.path.join(HERE, "templates")
-    fill = lambda s: s.replace("{{TITLE}}", title or name).replace("{{PRESENTER}}", presenter or "the colleague")
-    brief = "BRIEF-%s.md" % (origin if origin in ("colleague", "problem", "feature") else "feature")
-    files = {"BRIEF.md": brief, "research.md": "research.md", "references.md": "references.md", "SCRIPT.md": "SCRIPT.md",
-             "results.md": "results.md"}
-    for out, src in files.items():
-        open(os.path.join(w, out), "w").write(fill(open(os.path.join(tpl, src)).read()))
+    for out in ("BRIEF.md",) + tuple(TEMPLATE_FOR):
+        open(os.path.join(w, out), "w").write(template_text(out, origin, title or name, presenter or "the colleague"))
     series = [series] if isinstance(series, str) and series else list(series or [])
     notes = ["Profile: %s" % profile] + (["Series: %s" % ", ".join(series)] if series else []) + (["Presenter: %s" % presenter] if presenter else [])
     open(os.path.join(w, "notes.txt"), "w").write("\n".join(notes) + "\n")
@@ -192,6 +189,45 @@ def scaffold(name, origin, title="", series="", profile="hubspot", presenter="")
                       "presenter": presenter, "phase": "packaging" if origin == "finished" else "ideation",
                       "phases": {}, "created": now()})
     return w
+
+
+def template_text(rel, origin, title, presenter):
+    src = ("BRIEF-%s.md" % (origin if origin in ("colleague", "problem", "feature") else "feature")) if rel == "BRIEF.md" else TEMPLATE_FOR.get(rel)
+    if not src:
+        return None
+    return open(os.path.join(HERE, "templates", src)).read().replace("{{TITLE}}", title).replace("{{PRESENTER}}", presenter)
+
+
+def blank(name, rel, v=None):
+    p = inside(name, rel)
+    if not os.path.isfile(p):
+        return True
+    v = v if v is not None else load_video(name)
+    t = template_text(rel, v.get("origin", ""), v.get("title") or name, v.get("presenter") or "the colleague")
+    return t is not None and open(p, errors="replace").read().split() == t.split()
+
+
+def _writes_path(name):
+    return os.path.join(video_dir(name), "studio", "writes.json")
+
+
+def _doc_times(name):
+    w = video_dir(name)
+    return {rel: os.path.getmtime(os.path.join(w, rel)) for rel in DOCS if os.path.isfile(os.path.join(w, rel))}
+
+
+def mark_edited(name, rel):
+    with _lock:
+        wr = _read(_writes_path(name), {}) or {}
+        wr[rel] = {"by": "dennis", "at": time.time()}
+        _write(_writes_path(name), wr)
+
+
+def untouched(name, rel, v=None):
+    if blank(name, rel, v):
+        return True
+    rec = (_read(_writes_path(name), {}) or {}).get(rel) or {}
+    return rec.get("by") == "studio" and os.path.getmtime(inside(name, rel)) <= rec.get("mtime", 0) + 0.01
 
 
 # ---- length ---------------------------------------------------------------------------------------------------------
@@ -310,6 +346,31 @@ def delete_series(sslug):
 
 # ---- delete a video: to the Trash, never removed outright --------------------------------------------------------------
 BUSY = ("queued", "cutting", "storyboarding", "rendering", "transcribing", "drafting")
+STAGE_DONE = {"cutting": "awaiting-A", "storyboarding": "awaiting-B", "transcribing": "drafting", "drafting": "youtube-ready"}
+_typical = {"sig": None, "val": {}}
+
+
+def stage_typical(stage):
+    """Median seconds this Mac's earlier runs of a pipeline stage took (to the stage it hands on to; failures left out),
+    from every video's state.json history; None with no earlier run."""
+    import glob, statistics
+    paths = sorted(glob.glob(os.path.join(videos_dir(), "*", "state.json")))
+    sig = tuple((p, os.path.getmtime(p)) for p in paths)
+    if _typical["sig"] != sig:
+        seen = {}
+        for p in paths:
+            h = (_read(p, {}) or {}).get("history") or []
+            for a, b in zip(h, h[1:]):
+                if STAGE_DONE.get(a.get("stage")) != b.get("stage"):
+                    continue
+                try:
+                    d = time.mktime(time.strptime(b["at"], "%Y-%m-%d %H:%M:%S")) - time.mktime(time.strptime(a["at"], "%Y-%m-%d %H:%M:%S"))
+                except (KeyError, ValueError):
+                    continue
+                if 0 < d < 12 * 3600:
+                    seen.setdefault(a["stage"], []).append(d)
+        _typical.update(sig=sig, val={k: (statistics.median(v), len(v)) for k, v in seen.items()})
+    return _typical["val"].get(stage)
 
 
 def trash_dir():
@@ -559,9 +620,25 @@ def questions(name):
 def ask(name, text, options=None, frm="claude"):
     with _lock:
         qs = questions(name)
-        q = {"id": uuid.uuid4().hex[:8], "from": frm, "text": text, "options": options or [], "answer": "", "asked": now(), "answered": ""}
+        q = {"id": uuid.uuid4().hex[:8], "from": frm, "text": text, "options": options or [], "answer": "", "asked": now(), "answered": "",
+             "job": os.environ.get("STUDIO_JOB", "") if os.environ.get("STUDIO_VIDEO") == name else ""}
         qs.append(q); _write(_qpath(name), qs)
     return q
+
+
+def pending_answers(name):
+    """Answers that haven't gone to Claude: a question a run asked (it carries "job"), answered, not sent on yet."""
+    return [q for q in questions(name) if q.get("from") == "claude" and "job" in q and (q.get("answer") or "").strip()
+            and not q.get("sent") and not q.get("action")]
+
+
+def mark_sent(name, ids, jid):
+    with _lock:
+        qs = questions(name)
+        for q in qs:
+            if q["id"] in ids:
+                q["sent"], q["sent_job"] = now(), jid
+        _write(_qpath(name), qs)
 
 
 def answer(name, qid, text):
@@ -592,28 +669,45 @@ def save_comments(name, review, items):
 
 # ---- jobs: background commands with a log the page can follow --------------------------------------------------------
 _procs = {}
+on_job_done = []          # callbacks (name, meta) once a run has ended: the server sends answered questions on
 
 
 def _jdir(name):
     return os.path.join(video_dir(name), "studio", "jobs")
 
 
-def start_job(name, kind, argv, env=None, cwd=None, label=""):
+def start_job(name, kind, argv, env=None, cwd=None, label="", where=None, extra=None):
     jid = dt.datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
     d = _jdir(name); os.makedirs(d, exist_ok=True)
-    meta = {"id": jid, "kind": kind, "label": label or kind, "argv": argv, "started": now(), "finished": "", "exit": None}
+    meta = {"id": jid, "kind": kind, "label": label or kind, "argv": argv, "started": now(), "finished": "", "exit": None, "t0": round(time.time(), 1)}
+    meta.update({k: str(v) for k, v in (where or {}).items() if k in ("phase", "step") and v})
+    meta.update(extra or {})
     _write(os.path.join(d, jid + ".json"), meta)
     log = open(os.path.join(d, jid + ".log"), "w")
-    e = dict(os.environ); e.update(env or {})
+    e = dict(os.environ); e.update(env or {}); e.update(STUDIO_JOB=jid, STUDIO_VIDEO=name)
+    before, t0 = _doc_times(name), time.time()
     p = subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT, cwd=cwd or ROOT, env=e)
     _procs[jid] = p
 
     def wait():
         rc = p.wait(); log.close()
+        changed = {k: t for k, t in _doc_times(name).items() if before.get(k) != t}
+        if changed:
+            with _lock:
+                wr = _read(_writes_path(name), {}) or {}
+                for k, t in changed.items():
+                    if not (wr.get(k, {}).get("by") == "dennis" and wr[k].get("at", 0) >= t0):
+                        wr[k] = {"by": "studio", "mtime": t, "job": jid}
+                _write(_writes_path(name), wr)
         m = _read(os.path.join(d, jid + ".json"), meta) or meta
-        m["exit"], m["finished"] = rc, now()
+        m["exit"], m["finished"], m["t1"] = rc, now(), round(time.time(), 1)
         _write(os.path.join(d, jid + ".json"), m)
         _procs.pop(jid, None)
+        for f in list(on_job_done):
+            try:
+                f(name, m)
+            except Exception as ex:                 # a callback never takes the run's record down with it
+                print("after %s: %s" % (jid, ex), file=sys.stderr)
     threading.Thread(target=wait, daemon=True).start()
     return jid
 

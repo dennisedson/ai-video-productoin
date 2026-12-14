@@ -17,6 +17,8 @@ Read first:
 - {W}/storyboard.json (its "profile"), {W}/render.json (bookends: the series line, the "Up next" video), {W}/notes.txt,
   {W}/approvals/A.md and B.md if present, {W}/PAPER-CUT.md
 - the profile's youtube.json and LINKS.md in .claude/skills/youtube-edit/profiles/<profile>/ (no file: no library)
+- the profile's VOICE.md (Dennis's voice; no file: write plainly): the description, the pinned comment and the
+  thumbnail words sound like him and keep to its "Never" list, within the search rules below
 - catalog/VIDEOS.md: the channel's other videos, their URLs and topics
 - .claude/skills/youtube-edit/pipeline/prompts/youtube-example.json: a finished example (agents-2) of the shape and tone
 

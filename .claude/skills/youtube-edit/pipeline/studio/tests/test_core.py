@@ -1,4 +1,4 @@
-import json, os, unittest
+import json, os, time, unittest
 from helpers import temp_root, cleanup
 
 
@@ -85,6 +85,56 @@ class CoreTest(unittest.TestCase):
         self.assertEqual(ids, ["ideation", "script", "recording", "cut", "storyboard", "render", "packaging", "publish", "results"])
         for p in self.core.PHASES:
             self.assertEqual(p["forms"][-1]["id"], "freeform", p["id"])
+
+    def test_blank_and_untouched(self):
+        self.core.scaffold("u", "colleague", title="Uses", presenter="Sam")
+        w = self.core.video_dir("u")
+        self.assertTrue(self.core.blank("u", "BRIEF.md"))
+        self.assertTrue(self.core.untouched("u", "BRIEF.md"))
+        self.assertTrue(self.core.blank("u", "teleprompter.txt"))
+        jid = self.core.start_job("u", "request", ["/bin/sh", "-c", "echo drafted >> '%s'" % os.path.join(w, "BRIEF.md")])
+        self.core.wait_job("u", jid, 10); time.sleep(0.2)
+        self.assertFalse(self.core.blank("u", "BRIEF.md"))
+        self.assertTrue(self.core.untouched("u", "BRIEF.md"))
+        self.core.mark_edited("u", "BRIEF.md")
+        self.assertFalse(self.core.untouched("u", "BRIEF.md"))
+        jid = self.core.start_job("u", "request", ["/bin/sh", "-c", "echo more >> '%s'" % os.path.join(w, "research.md")])
+        self.core.wait_job("u", jid, 10); time.sleep(0.2)
+        self.assertTrue(self.core.untouched("u", "research.md"))
+        time.sleep(0.05); open(os.path.join(w, "research.md"), "a").write("an edit in another editor\n")
+        self.assertFalse(self.core.untouched("u", "research.md"))
+
+    def test_steps_name_their_tools(self):
+        panels = {"materials", "split", "raw", "length", "heygen", "thumbs", "scenes", "storyboard", "make", "cost"}
+        for p in self.core.PHASES:
+            ids = [s["id"] for s in p["steps"]]
+            self.assertEqual(len(ids), len(set(ids)), p["id"])
+            self.assertTrue(p.get("short"), p["id"])
+            forms = [f["id"] for f in p["forms"]]
+            for s in p["steps"]:
+                where = "%s/%s" % (p["id"], s["id"])
+                self.assertTrue(s.get("short"), where)
+                for d in s.get("docs", []) + s.get("show", []):
+                    self.assertIn(d, p["docs"], where)
+                for f in s.get("forms", []):
+                    self.assertIn(f, forms, where)
+                    self.assertNotEqual(f, "freeform", where)
+                for a in s.get("actions", []):
+                    self.assertIn(a, p.get("actions", []), where)
+                self.assertTrue(set(s.get("panels", [])) <= panels, where)
+                if "review" in s:
+                    self.assertEqual(s["review"], p.get("review"), where)
+                self.assertIn(s.get("route", ""), ("", "record", "scenes"), where)
+                f = s.get("first")
+                if f:
+                    self.assertTrue(f.get("form") in forms or f.get("action") in {a for x in self.core.PHASES for a in x.get("actions", [])}, where)
+                    self.assertNotEqual(f.get("form"), "freeform", where)
+                    for d in f.get("writes", []) + f.get("adds", []) + f.get("fix", []) + ([f["stale_from"]] if f.get("stale_from") else []):
+                        self.assertIn(d, self.core.DOCS, where)
+                    form = next((x for x in p["forms"] if x["id"] == f.get("form")), None)
+                    for fld in (form or {}).get("fields", []):
+                        self.assertIn(fld["id"], f.get("fields", {}), where)
+            self.assertEqual(sum(1 for s in p["steps"] if s.get("approve")), 1 if p["id"] in ("ideation", "script", "results") else 0, p["id"])
 
     def test_catalog_status_moves_the_phase(self):
         self.core.scaffold("pub", "problem")

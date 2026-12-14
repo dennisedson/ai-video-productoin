@@ -1,0 +1,11 @@
+{
+ "title": "Staying signed in: HubSpot auth for agents",
+ "parts": [
+  "agentcli-auth",
+  "connector-reconnect"
+ ],
+ "slug": "staying-signed-in-hubspot-auth-for-agents",
+ "playlist": "",
+ "description": "",
+ "cover": ""
+}

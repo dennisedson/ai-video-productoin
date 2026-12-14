@@ -90,8 +90,11 @@ if cursor < args.duration:
     removed.append({"start": round(cursor, 3), "end": args.duration, "reason": "tail", "text": ""})
 total = sum(s["end"] - s["start"] for s in kept)
 os.makedirs(args.out_dir, exist_ok=True)
-json.dump({"source_duration": args.duration, "kept_seconds": round(total, 2), "kept": kept, "removed": removed, "hand_cut": True},
-          open(os.path.join(args.out_dir, "cut-list.json"), "w"), indent=1)
+prev = os.path.join(args.out_dir, "cut-list.json")
+carry = (json.load(open(prev)).get("inserts") if os.path.exists(prev) else None) or []
+json.dump(dict({"source_duration": args.duration, "kept_seconds": round(total, 2), "kept": kept, "removed": removed, "hand_cut": True},
+               **({"inserts": carry} if carry else {})),
+          open(prev, "w"), indent=1)
 md = ["# Paper cut (hand cut)%s" % ((" - " + args.label) if args.label else ""), "",
       "Raw %.1fs -> kept %.1fs (%d segments). Only the kept lines are listed; everything else is out." % (args.duration, total, len(kept)), ""] + lines
 open(os.path.join(args.out_dir, "PAPER-CUT.md"), "w").write("\n".join(md) + "\n")

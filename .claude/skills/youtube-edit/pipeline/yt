@@ -16,7 +16,7 @@ case "${1:-status}" in
   run)
     [ -n "${2:-}" ] && [ -n "${3:-}" ] || { echo "yt run NAME cut|storyboard|render [--here|--fast]"; exit 2; }
     mkdir -p "$ROOT/videos/$2/pipeline"
-    nohup bash "$PIPE/stage.sh" "$2" "$3" "${4:-}" >> "$ROOT/videos/$2/pipeline/stage.log" 2>&1 &
+    detach nohup bash "$PIPE/stage.sh" "$2" "$3" "${4:-}" >> "$ROOT/videos/$2/pipeline/stage.log" 2>&1 &
     echo "started $3 for $2${4:+ ($4)} (log: videos/$2/pipeline/stage.log)" ;;
   host)   # can the home Mac take a render right now?
     if [ -z "$RENDER_HOST_DIR" ]; then echo "no render host set: renders run on this Mac (install.sh --render-host DIR sets one)"; exit 0; fi
@@ -64,12 +64,15 @@ case "${1:-status}" in
     [ -n "${2:-}" ] && [ -n "${3:-}" ] || { echo 'yt ask NAME "question" [--options "a|b"]'; exit 2; }
     python3 "$PIPE/studio/core.py" ask "$2" "$3" "${@:4}"
     notify "YouTube edit: $2" "A question for you in the studio: $3" "http://127.0.0.1:${STUDIO_PORT:-4040}/#/v/$2" ;;
+  cost)   # what a video has spent: HeyGen credits per clip, Claude's estimate per run (yt cost NAME [--json])
+    [ -n "${2:-}" ] || { echo 'yt cost NAME [--json]'; exit 2; }
+    python3 "$PIPE/studio/costs.py" show "$2" "${@:3}" ;;
   start)   # a scaffolded video's recordings are in raw/: name them and start the cut (yt start NAME [--fast])
     [ -n "${2:-}" ] || { echo "yt start NAME [--fast]"; exit 2; }
     python3 "$PIPE/studio/start_cut.py" "$2" || exit 1
     state_set "$2" queued "recordings in raw/ (studio)"
     mkdir -p "$ROOT/videos/$2/pipeline"
-    nohup bash "$PIPE/stage.sh" "$2" cut "${3:-}" >> "$ROOT/videos/$2/pipeline/stage.log" 2>&1 &
+    detach nohup bash "$PIPE/stage.sh" "$2" cut "${3:-}" >> "$ROOT/videos/$2/pipeline/stage.log" 2>&1 &
     echo "started the cut for $2${3:+ ($3)}" ;;
   drive)   # the finished video, thumbnails, captions and YOUTUBE.md to the team's Drive folder (year/month/series)
     [ -n "${2:-}" ] || { echo "yt drive NAME [--dry-run] [--month YYYY-MM] [--no-video]"; exit 2; }
@@ -93,13 +96,13 @@ case "${1:-status}" in
     esac
     if [ "$D" = "$ROOT/videos/_render-inbox/$2" ]; then
       if grep -q '"awaiting-music"' "$D/status.json" 2>/dev/null; then
-        nohup bash "$PIPE/render-host-job.sh" "$2" --from music >> "$D/render-host.log" 2>&1 &
+        detach nohup bash "$PIPE/render-host-job.sh" "$2" --from music >> "$D/render-host.log" 2>&1 &
         echo "mixing and delivering $2 (a notification comes when it's in out/)"
       else
         echo "recorded; the render mixes it in at its music step"
       fi
     elif grep -q '"awaiting-music"' "$D/state.json" 2>/dev/null; then
-      MUSIC_FROM=1 nohup bash "$PIPE/stage.sh" "$2" render >> "$D/pipeline/stage.log" 2>&1 &
+      MUSIC_FROM=1 detach nohup bash "$PIPE/stage.sh" "$2" render >> "$D/pipeline/stage.log" 2>&1 &
       echo "mixing and delivering $2 (a notification comes when it's done)"
     else
       echo "recorded; the render mixes it in at its music step"
@@ -122,7 +125,12 @@ case "${1:-status}" in
   published)   # record the YouTube link and date in catalog/VIDEOS.md
     [ -n "${2:-}" ] && [ -n "${3:-}" ] || { echo "yt published NAME https://youtu.be/... [--scheduled YYYY-MM-DD]"; exit 2; }
     python3 "$SK/scripts/youtube-meta.py" published --project "$ROOT/videos/$2" --url "$3" "${@:4}" ;;
+  heygen)
+    case "${2:-}" in
+      check|list|use|say|mirror|make|place|unplace|drop|lines) python3 "$SK/scripts/heygen.py" "${@:2}" ;;
+      *) echo "yt heygen check | list NAME | use NAME --mode avatar|voice|off [--avatar A] [--voice V] [--engine E] | say NAME \"TEXT\" [--at S] [--replace A-B] | mirror NAME RECORDING --text \"WORDS\" [--voice V] | make NAME LINE --yes | place NAME LINE --at S [--replace A-B] | unplace NAME LINE | drop NAME LINE | lines NAME"; exit 2 ;;
+    esac ;;
   log) tail -n "${3:-40}" "$ROOT/videos/$2/pipeline/stage.log" ;;
   open) for f in REVIEW-B.html REVIEW-A.html; do [ -f "$ROOT/videos/$2/$f" ] && { open "$ROOT/videos/$2/$f"; exit 0; }; done; echo "no review page yet" ;;
-  *) echo "yt status | yt watch [S] | yt run NAME STAGE [--here|--fast] | yt log NAME [LINES] | yt open NAME | yt host | yt bundle NAME | yt import NAME VIDEO | yt clean-renders | yt youtube NAME | yt thumb NAME [N|frames] | yt music NAME [samples|N|none] | yt shorten NAME | yt published NAME URL"; exit 2 ;;
+  *) echo "yt status | yt watch [S] | yt run NAME STAGE [--here|--fast] | yt log NAME [LINES] | yt open NAME | yt host | yt bundle NAME | yt import NAME VIDEO | yt clean-renders | yt youtube NAME | yt thumb NAME [N|frames] | yt music NAME [samples|N|none] | yt shorten NAME | yt published NAME URL | yt heygen check"; exit 2 ;;
 esac

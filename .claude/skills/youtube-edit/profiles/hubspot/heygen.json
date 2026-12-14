@@ -1,0 +1,11 @@
+{
+ "about": "HeyGen lines for HubSpot videos (HubSpot's HeyGen license: this profile only). A video's own pick (yt heygen use) beats these; null avatar or voice means the newest of yours. Names or ids both work.",
+ "enabled": true,
+ "mode": "voice",
+ "avatar": null,
+ "voice": null,
+ "engine": "turbo",
+ "voice_model": "heygen-voice-1",
+ "mirror_voice": "Dennis Speaking",
+ "resolution": "1080p"
+}

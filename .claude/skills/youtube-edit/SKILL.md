@@ -86,6 +86,8 @@ synthetic media and must end with `OK` (the media tests skip themselves without 
   install.sh now picks the first `python3` that imports numpy and puts its folder first, and every stage runs a preflight
   (numpy, `drawtext`) that stops at once with the fix. After changing Python or ffmpeg, rerun install.sh.
 - **Optional connectors:** Tella (screen tutorials) and Epidemic Sound. Without Tella, record the screen with anything.
+- **Optional, HubSpot videos only:** the HeyGen CLI (`curl -fsSL https://static.heygen.ai/cli/install.sh | bash`, then
+  `heygen auth login --oauth`) for HeyGen lines; see "HeyGen lines".
 - numpy scripts: `sync-tracks.py`, `tighten-cut.py`, `sliver.py`, `edge-audit.py`, `dead-air.py`. Node: `stutter-scan.py`
   (it runs `find-cut-candidates.mjs`) and the cut review page (`build-edl-review.mjs`).
 
@@ -100,6 +102,7 @@ synthetic media and must end with `OK` (the media tests skip themselves without 
 | A screen tutorial recorded in Tella (camera and screen as two tracks) | the Tella route |
 | A tutorial recorded as two files (face + screen) | "Two-file tutorials": the Cut stage on the face file → `screen-cut.py` → the tutorial `layout`; or upload both into Tella |
 | A silent screen recording + a written script (AI voice) | the AI voiceover route |
+| A studio scene board: HeyGen twin lines + demo takes (no camera file) | the scenes route (`scenes_cut.py`) |
 | A whole video (hook + intros + sections + tutorials) | `assemble.py` → one 4K master, level-matched, with the chapter list |
 | A Short (9:16) | not the default routine; see "Shorts" |
 | A channel you want to learn from | `teardown.py`; see "The teardown" |
@@ -151,6 +154,7 @@ when long); you answer in plain words ("keep the earlier take of the studio line
 | `gap-scan.py` | long-form coverage: stretches with no overlay and no camera move; density per 90 s | `--index [--early 15] [--body 20] [--max 30]` |
 | `storyboard-md.py` | the delivery `STORYBOARD.md` from one or more storyboards | `--title --project dir:slug:title --out [--note] [--concern]` |
 | `broll-conform.py` | a stock clip, generated clip or still → a cutaway (30 fps, no audio, a keyframe every 15 frames, BT.709) + a 3-frame sheet + the beat to paste | `--in --out [--start] [--dur] [--4k] [--grade] [--push 1.08] [--vf FILTERS]` |
+| `heygen.py` | HeyGen lines (HubSpot only): pick avatar or voice and which one, quote, make, place into the cut (`yt heygen ...`) | `check \| list NAME \| use NAME --mode M [--avatar] [--voice] [--engine] \| say NAME TEXT [--at] [--replace A-B] \| make NAME hN --yes \| place NAME hN --at S [--replace A-B] \| unplace \| drop \| lines` |
 | `window-patch.py` | a render-ready copy covering only [T0, T1], for a fix inside a long render | `--public --t0 --t1 --out` |
 | `bookends.py` | a profile's intro sting and end card filled in, rendered and joined onto the finished video (render-mac's bookends step) | `--project videos/<project> [--preview] [--gpu]` |
 | `render-mac.sh` | everything after Checkpoint B on the Mac from `render.json`, no AI in the loop (see "Render on the Mac") | `videos/<project> [--dry-run] [--from STEP] [--keep-cache]` |
@@ -1043,6 +1047,53 @@ shots work because the person is the presenter and the shot is the scene the sen
    sheet. Budget version: the still alone, `--in <shot>.png --dur 4`, a slow push-in (`--push 1.08`).
 7. Into the storyboard as a `clip` beat on your words, with a `label` or a checklist when the shot carries a point.
 
+## HeyGen lines (avatar or voice, HubSpot videos only)
+
+Lines you did not record, made by HeyGen from text: an **avatar** line (your digital twin on screen, its own voice) or a
+**voice** line (your cloned voice only, over a cutaway or the screen). HubSpot's HeyGen license, so the hubspot profile
+only (`profiles/hubspot/heygen.json`); never Devs:After Dark. Through the HeyGen CLI signed in as you (`heygen auth login
+--oauth`: your plan's credits; an API key on this account bills an empty wallet).
+
+- **The pick:** the profile's default, then the video's (`yt heygen use NAME --mode avatar|voice|off --avatar A --voice V
+  --engine E`, names or ids), then a line's own override. Left unset, it is the newest of yours, preferring avatars named
+  after you. Only your own avatars and voices are listed (the workspace holds colleagues' too: never use those).
+  Voice lines need a HeyGen Voice clone (instant or professional, `yt heygen list NAME` shows them); avatar lines speak in
+  the twin's own voice.
+- **Engines (credits a minute, web plan):** turbo (Avatar 6 Turbo, 20), avatar_v (48), avatar_iv (31; photo looks 16),
+  avatar_iii (4; the only true 4K, from a twin trained on 4K footage). Avatar V takes `--reference LOOK` (a twin look
+  in the same group whose motion a photo look borrows), `--motion "..."` (body and hand motion) and `--blink on`
+  (HeyGen's `more_blinking`, off by default: without it Avatar V barely blinks, 0 to 1 blinks in 16 s, where turbo
+  blinked 5 times and Dennis 6 in 20 s on camera, measured 2026-12-11), on `use` or one `say`. Hands: `--motion`
+  directs them on every engine for photo looks, and turbo takes `--gestures less` (Avatar 6 Turbo's
+  `motion_expressiveness: less`, fewer and smaller gestures; the motion prompt wins where they overlap). On his
+  enterprise plan every engine was charged about 21 credits a minute (6 for a 16 s hook on turbo, IV and V alike,
+  2026-12-11), so the rate card above overstates V and IV. Voice lines cost 1 credit each on the plan
+  (measured 2026-12-10: 8 lines, 8 credits); `--model heygen-voice-1-turbo-free` costs nothing (instant clones, a few
+  free generations, no guarantees). Audio tags (`[warm]`, `[excited]`, `[chuckles]`, from HeyGen's list only) add
+  affect but slow the read (the same four lines ran 18.0 s tagged against 14.2 s plain), so a tagged line needs a
+  longer slot.
+- **Always a yes:** `say` writes a draft with a quote (an upper bound: the first test cost 4 credits where the table said
+  about 7); `make` spends only with `--yes`, after Dennis says yes to that quote (a free line needs none). A make that
+  timed out resumes the same HeyGen job: nothing is charged twice. A make's credits are the balance before minus after,
+  so makes on one video run one at a time (a lock; three side by side each counted all three, 2026-12-14).
+- **Placing:** `place NAME hN --at S` on the flat cut's clock (it snaps to a jump cut within 0.75 s; `--exact` splits a
+  take), or `--replace A-B` to swap a flubbed stretch. The line goes into cut-list.json as an insert anchored to a source
+  time, so it survives re-cuts; apply-cut.py splices it at 1080p now and at 4K in the render. Its level is matched to the
+  flat cut (`gain_db`). place then rebuilds the flat cut, audio.wav and the transcript, moves storyboard times after it
+  (raw_html / raw_js by hand) and lists what to rebuild. `unplace` takes it back out; `drop` deletes an unplaced line.
+- **Voice lines hold a frozen frame:** cover each with a full-frame beat or the tutorial's full screen (`yt heygen lines
+  NAME` names the covering beat or says NOT covered). Avatar lines are their own picture; a twin recorded in another
+  room or outfit than the video reads as a different shoot, so use those as openly-AI cutaways, or record the twin on
+  your current set. HeyGen renders at 25 fps; the flat cut conforms it to 30.
+- **A delivery text can't carry (his sing-song "buh bye"): `mirror`.** `yt heygen mirror NAME RECORDING --text "Buh
+  bye."` takes a recording, re-voices it with HeyGen's speech to speech (`model audio sts`: same words, timing and
+  melody) in an instant clone (the profile's `mirror_voice`, Dennis Speaking; HeyGen takes no professional clone for it),
+  then the avatar lip-syncs that audio (`audio_asset_id`, no script). Quote first, make on his yes like any line (2
+  credits for 2.25 s, 2026-12-14). Tried on his "buh bye" (`videos/_heygen/signature/buh-bye.wav`, not in git): it came
+  out wrong to him (the instant clone flattened the drawn-out "buh"), and he kept the twin's own "Bye bye." Don't offer it
+  for the bye again unless he asks.
+- **Label it:** YouTube's "Altered or synthetic content" = Yes on any video with an avatar line or a cloned-voice line.
+
 ## Tella route (screen tutorials)
 
 You record tutorials in the Tella app (camera and screen as two tracks). The cut happens locally, the layouts and zooms
@@ -1241,6 +1292,45 @@ render at the source resolution → BT.709 remux → verify-render → one-segme
   one-segment `assemble.py`, with the limiter at `limit=0.84:level=false` (0.89 left the AAC file at -13 LUFS, peak
   -0.4 dBFS). Deliver the no-music twin next to it, plus a `MUSIC.md` naming the track and the mix.
 - **Next to build:** word-exact captions from the script (the transcript only times them).
+
+## Scenes route (HeyGen twin + demo takes)
+
+A video made on the studio's scene board with no camera file: every line is a HeyGen line (made on the Make it page)
+and each demo scene has its takes attached (the demo recorder's clips, a colleague's GIFs and stills). Built on
+caitlin-3day-crm (2026-12-14). `pipeline/studio/scenes_cut.py`:
+
+```
+scenes_cut.py transcribe NAME   # word times for each line (parakeet), kept in work/scenes-cut/tx/
+scenes_cut.py sentences NAME    # each line's numbered sentences, to write the beats against
+scenes_cut.py build NAME        # scenes-cut.json -> the twin (input-video.mp4) + the screen (screen.mp4) on one clock,
+                                #   transcript.json, layout.json, PAPER-CUT.md and review/cut-review.mp4 (Checkpoint A)
+```
+
+- **scenes-cut.json is the cut:** per demo scene, beats over its sentences (`"s": [first, last]`), a view (`face` the
+  twin full frame, `split` the twin card beside the screen plate, `full` the screen full frame), an optional `pad`
+  (seconds after the words; the twin holds silent, so a padded beat is `full`), and pieces: `{"clip", "in", "out"}`
+  (fitted), `"speed": 1` for a moment to read (the prompt pasted, the answer, an Allow once), `{"clip", "freeze": t}`
+  and `{"image"}`. Fitted pieces share what the fixed ones leave; over `max_speed` the beat grows and PAPER-CUT.md says
+  so. `"drop": true` cuts sentences out of a line (a jump cut in the twin); `"line": "hN"` has another HeyGen line say a
+  beat's sentences; `{"skip": true}` leaves a scene out. Reads need no entry.
+  PAPER-CUT.md's `## Notes` section (his notes and what came of them) is kept across rebuilds.
+- **One sentence changed in a long line: remake only that sentence** when its beat is `full` (the face isn't on screen):
+  `yt heygen say` the new sentence, make it on his yes, give the beat `"line": "hN"` and put the new wording in the
+  scene's says. The scene counts as made: its line with that beat's sentences swapped for hN's says what the scene says
+  (h40, 1.8 credits, where a remake of the 54 s Day 1 read was about 18). A reworded `[bracketed note]` doesn't make a
+  line stale either: the cut drops those words.
+- **A scene's own HeyGen direction:** `scenes.py direct NAME KEY --motion "..."` (or `--gestures less`; `""` clears)
+  goes into that scene's next line over the video's pick, and the line stays current with it (the hook's calmer open:
+  "hands rest low and still for the first few seconds, no wave", h38).
+- **The look is agentcli's:** the twin full frame for reads, the card for asides, the screen full frame while demoing;
+  never the twin in a corner (Dennis, 2026-12-14). layout.json carries it into the storyboard as the tutorial layout.
+- **Captions spell names right:** the words come from the line's text, timed from the transcript (the transcript heard
+  "Seegerist" and "right tools").
+- **Read every line's sentences before building:** a bracketed note in a script line gets spoken by HeyGen (h27 said
+  "Only if the blog post is live by upload"); drop it or remake the line.
+- Checkpoint A notes change scenes-cut.json; rebuild with `build` (2 to 3 minutes on the work Mac) and the review page.
+  Checkpoint B starts from layout.json (prompts/checkpoint-b.md); the render stage rebuilds the screen at 4K
+  (`build --size 2160 --no-review`) before the render. The twin stays 1080p (HeyGen's size).
 
 ## Assembly (one master)
 

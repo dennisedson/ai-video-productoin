@@ -55,7 +55,8 @@ if args.grade not in GRADES:
     sys.exit("unknown --grade %r (one of: %s)" % (args.grade, ", ".join(GRADES)))
 
 # ---- source frame grid ---------------------------------------------------------------------------------
-info = probe(args.input, "stream=codec_type,r_frame_rate,start_time,color_space", "format=start_time")
+info = probe(args.input, "stream=codec_type,r_frame_rate,start_time,color_space,width,height,sample_rate,channels,channel_layout",
+             "format=start_time")
 vs = next((s for s in info.get("streams", []) if s.get("codec_type") == "video"), None)
 if vs is None:
     sys.exit("no video stream in %s" % args.input)
@@ -71,14 +72,78 @@ snap = lambda t: int(round((Fraction(t) - Fraction(origin)) * rate))
 at = lambda k: origin + float(Fraction(k) / rate)
 
 cl = json.load(open(args.cut_list))
+base = os.path.dirname(os.path.abspath(args.cut_list))
 FADE = 0.02
-parts, chain, cut_map, skipped = [], [], [], []
+parts, chain, cut_map, skipped, extra = [], [], [], [], []
 flat = Fraction(0)
-for s in cl["kept"]:
+inserts = cl.get("inserts") or []
+kept = list(cl["kept"])
+for x in inserts:
+    if x.get("replace_src"):
+        r0, r1 = (float(v) for v in x["replace_src"])
+        pieces = []
+        for s in kept:
+            if s["start"] < r0 and min(s["end"], r0) - s["start"] > 1e-3:
+                pieces.append(dict(s, end=min(s["end"], r0)))
+            if s["end"] > r1 and s["end"] - max(s["start"], r1) > 1e-3:
+                pieces.append(dict(s, start=max(s["start"], r1)))
+        kept = pieces
+segs = []
+for s in kept:
     k0, k1 = max(0, snap(s["start"])), snap(s["end"])
     if k1 <= k0:
         skipped.append(s); continue
+    segs.append((k0, k1))
+pending = sorted(((max(0, snap(float(x["after_src"]))), n, x) for n, x in enumerate(inserts)), key=lambda q: (q[0], q[1]))
+timeline = []
+for k0, k1 in segs:
+    while pending and pending[0][0] <= k0:
+        q = pending.pop(0); timeline.append(("insert", q[2], q[0]))
+    cur = k0
+    while pending and pending[0][0] < k1:
+        q = pending.pop(0)
+        if q[0] > cur:
+            timeline.append(("seg", cur, q[0])); cur = q[0]
+        timeline.append(("insert", q[2], q[0]))
+    timeline.append(("seg", cur, k1))
+timeline += [("insert", q[2], q[0]) for q in pending]
+aud = next((s for s in info.get("streams", []) if s.get("codec_type") == "audio"), {})
+SR = int(num(aud.get("sample_rate"), 48000)) or 48000
+LAYOUT = aud.get("channel_layout") or ("mono" if int(num(aud.get("channels"), 1)) == 1 else "stereo")
+W, H = int(num(vs.get("width"))), int(num(vs.get("height")))
+INS_MATRIX = {"smpte170m": "bt601-6-525", "bt470bg": "bt601-6-625"}.get(vs.get("color_space", ""), "")
+last = segs[0][0] if segs else 0
+for item in timeline:
     i = len(parts)
+    if item[0] == "insert":
+        x, f = item[1], item[2]
+        path = x["file"] if os.path.isabs(x["file"]) else os.path.join(base, x["file"])
+        if not os.path.exists(path):
+            sys.exit("HeyGen line %s: no file %s" % (x.get("id"), path))
+        extra.append(path); j = len(extra)
+        n = max(1, int(round(float(x["duration"]) * float(rate))))
+        d = float(Fraction(n) / rate)
+        hold = at(last)
+        if x.get("mode") == "voice":
+            chain.append("[0:v]trim=start=%.6f:end=%.6f,setpts=PTS-STARTPTS,fps=%s:round=near,tpad=stop_mode=clone:stop=%d,"
+                         "trim=end_frame=%d,setpts=PTS-STARTPTS[v%d]" % (hold - half, hold + half, GRID, n + 2, n, i))
+        else:
+            if not (W and H):
+                sys.exit("can't read the source frame size for HeyGen line %s" % x.get("id"))
+            chain.append("[%d:v]scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1%s,"
+                         "fps=%s:round=near,tpad=stop_mode=clone:stop=%d,trim=end_frame=%d,setpts=PTS-STARTPTS[v%d]"
+                         % (j, W, H, W, H, (",colorspace=all=%s:iall=bt709:fast=1" % INS_MATRIX) if INS_MATRIX else "",
+                            GRID, n + int(float(rate)) + 2, n, i))
+        chain.append("[%d:a]aresample=%d,aformat=sample_fmts=fltp:sample_rates=%d:channel_layouts=%s,volume=%.2fdB,apad,"
+                     "atrim=end=%.6f,asetpts=PTS-STARTPTS,afade=t=in:d=%.3f,afade=t=out:st=%.6f:d=%.3f[a%d]"
+                     % (j, SR, SR, LAYOUT, float(x.get("gain_db") or 0), d, FADE, max(0.0, d - FADE), FADE, i))
+        parts.append("[v%d][a%d]" % (i, i))
+        f0 = flat; flat += Fraction(n) / rate
+        cut_map.append({"flat_start": round(float(f0), 3), "flat_end": round(float(flat), 3), "src_start": round(at(f), 4),
+                        "src_end": round(at(f), 4), "frames": n, "insert": x.get("id"), "mode": x.get("mode", "avatar")})
+        continue
+    k0, k1 = item[1], item[2]
+    last = k1 - 1
     t0, t1 = at(k0), at(k1)
     d = float(Fraction(k1 - k0) / rate)
     # Each segment is forced to exactly k1-k0 frames on the nominal grid (fps=, a cloned last frame in case one is
@@ -103,7 +168,7 @@ if post:
     chain.append("[vc]" + ",".join(post) + "[v]")
 fc = ";".join(chain)
 
-cmd = ["ffmpeg", "-y", "-v", "error", "-i", args.input, "-filter_complex", fc, "-map", "[v]", "-map", "[a]",
+cmd = ["ffmpeg", "-y", "-v", "error", "-i", args.input] + [v for p in extra for v in ("-i", p)] + ["-filter_complex", fc, "-map", "[v]", "-map", "[a]",
        "-r", str(args.fps), "-fps_mode", "cfr",
        "-c:v", "libx264", "-preset", args.preset, "-crf", str(args.crf), "-g", str(args.fps), "-keyint_min", str(args.fps),
        "-pix_fmt", "yuv420p", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv",
@@ -112,8 +177,12 @@ subprocess.run(cmd, check=True)
 flat_d = round(float(flat), 3)
 json.dump({"cuts": [c["flat_start"] for c in cut_map[1:]], "segments": cut_map, "flat_duration": flat_d,
            "source_fps": "%d/%d" % (rate.numerator, rate.denominator), "frame_origin": round(origin, 6),
-           "matrix": ("%s -> bt709" % vs.get("color_space")) if MATRIX else "bt709", "grade": args.grade, "vf": args.vf},
+           "matrix": ("%s -> bt709" % vs.get("color_space")) if MATRIX else "bt709", "grade": args.grade, "vf": args.vf,
+           "input": os.path.relpath(os.path.abspath(args.input), base)},
           open(os.path.join(os.path.dirname(args.cut_list), "cut-map.json"), "w"), indent=1)
+if extra:
+    print("HeyGen lines spliced: %s" % ", ".join("%s (%s, %.2f s at %.2f)" % (c["insert"], c["mode"], c["flat_end"] - c["flat_start"],
+                                                                         c["flat_start"]) for c in cut_map if c.get("insert")))
 for s in skipped:
     print("skipped %.3f-%.3f: shorter than half a frame" % (s["start"], s["end"]))
 print("flat cut %.3fs, %d segments, %d jump cuts, snapped to the %s fps grid -> %s"

@@ -25,7 +25,7 @@ for d in "$INBOX"/*/; do
     if out="$(python3 "$PIPE/studio/start_cut.py" "$slug" 2>&1)"; then
       state_set "$slug" queued "from the inbox into the studio project: $out"
       notify "YouTube edit: $slug" "Started: cutting ($out)."
-      nohup bash "$PIPE/stage.sh" "$slug" cut >> "$W/pipeline/stage.log" 2>&1 &
+      detach nohup bash "$PIPE/stage.sh" "$slug" cut >> "$W/pipeline/stage.log" 2>&1 &
     else
       notify "YouTube edit: $slug" "$out"; log "$name: $out"
     fi
@@ -64,7 +64,7 @@ PY
   touch "$d/.claimed"; rmdir "$d" 2>/dev/null || true
   state_set "$slug" queued "from the inbox: camera $face${screen:+, screen $screen}"
   notify "YouTube edit: $slug" "Started: cutting $( [ -n "$screen" ] && echo 'a two-file tutorial' || echo 'a camera file')."
-  nohup bash "$PIPE/stage.sh" "$slug" cut >> "$W/pipeline/stage.log" 2>&1 &
+  detach nohup bash "$PIPE/stage.sh" "$slug" cut >> "$W/pipeline/stage.log" 2>&1 &
 done
 
 # finished videos that need only the YouTube metadata (videos/_youtube-inbox): their own script, their own lock

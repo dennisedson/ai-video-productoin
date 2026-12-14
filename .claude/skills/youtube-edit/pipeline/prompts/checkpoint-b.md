@@ -5,6 +5,12 @@ Checkpoint A is approved: read {W}/approvals/A.md (Dennis's grade choice and not
 youtube-edit skill (.claude/skills/youtube-edit/SKILL.md) and the profile Dennis named (notes or approvals; HubSpot work
 uses the `hubspot` profile; when nothing says, use the house look and say so).
 
+A scenes video ({W}/scenes-cut.json exists: HeyGen twin lines and demo footage, no camera file): skip step 1, because
+public/input-video.mp4 (the twin), public/screen.mp4, transcript.json and layout.json come from scenes_cut.py (after
+changing scenes-cut.json: `python3 .claude/skills/youtube-edit/pipeline/studio/scenes_cut.py build <name> --no-review`).
+Use layout.json as storyboard.json's layout, and leave face_raw and grade out of render.json (the render stage rebuilds the
+screen at 4K from scenes-cut.json itself).
+
 Do:
 1. Rebuild the flat cut with the chosen grade **at 1080p**: apply-cut.py --input <raw camera> --cut-list
    {W}/cut-list.json --out {W}/public/input-video.mp4 --grade <choice> --vf scale=-2:1080; re-transcribe it to
@@ -19,6 +25,10 @@ Do:
 2. Build {W}/storyboard.json by the skill (layout with face_crop, so the intro is full frame and face-only stretches
    go full frame too, see "No empty third"; overlays on their words, zooms where screen text is small, camera,
    the profile), compose, `npx hyperframes check` passes, beat-check 0 problems, gap-scan.
+   HeyGen lines (cut-map.json segments with "insert"): a "voice" line holds a frozen frame, so cover its whole span with a
+   full-frame beat (clip, site, scene, masktitle, doc, world, image with frame "full") or the tutorial layout's full screen;
+   `yt heygen lines NAME` must show every voice line covered. An "avatar" line is its own picture: a camera `set` to 1.0 at
+   both of its edges.
 3. snap-beats.py -> {W}/snaps/sheet.png, and read it once to catch broken frames.
 4. The preview Dennis watches: `npx hyperframes render {W}/public --quality draft --workers 1 -o {W}/review/preview.mp4`
    (1080p, no 4K), then card-check.py on it over the face-card windows when the tutorial layout is used.

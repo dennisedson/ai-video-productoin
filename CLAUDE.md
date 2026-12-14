@@ -18,9 +18,14 @@ Dennis works in the studio, a page on `http://127.0.0.1:4040` (`yt app` opens it
 board, each video's phases (ideation, script and direction, recording, cut, storyboard, render and music on the home
 Mac, packaging, publish, results) with steps and templates, document editors, requests to Claude, a chat per video,
 reviews with notes pinned to a moment and a box, and questions. Claude runs started there work on one video; they ask
-Dennis with `yt ask <name> "question" --options "a|b"`, and the answers are in `videos/<name>/questions.json`. Its
+Dennis with `yt ask <name> "question" --options "a|b"`, and the answers are in `videos/<name>/questions.json`. Once
+every question a finished run asked is answered, the studio sends the answers to a new run that acts on them
+(`studio/prompts/answers.md`); answers to a thread's or a stage's questions wait for "Send them to Claude now", and the
+Approve boxes warn while any haven't gone. In a thread, answers you find there are requests: act on them, don't ask again. Its
 code is `.claude/skills/youtube-edit/pipeline/studio/` (tests: `python3 -m unittest discover` in its `tests/`).
-Scripts are written in his voice: `profiles/<profile>/VOICE.md`.
+Scripts are written in his voice: `profiles/<profile>/VOICE.md`. Each step goes Claude first and Dennis refines: a
+step's `first` in `phases.json` runs when he arrives with Next or an approval (once, and never over a document he has
+changed since a studio run wrote it; the documents it touches are backed up, and the step offers Undo).
 
 Length: under 6 minutes is the target, 10 the limit (`profiles/<profile>/youtube.json` "length"); the studio estimates
 each script (150 words a minute read aloud, 45 s a demo beat, or "(~30s)" on the beat) and shows the cut's length.
@@ -30,6 +35,12 @@ in prose: `python3 .claude/skills/youtube-edit/pipeline/studio/core.py propose-s
 studio; the video becomes part 1 and the others are created with its research and links. A video can be in several
 series (`video.json` "series" is a list); each series has a page in `catalog/series/<slug>.json` and `.md` (order of
 the parts, playlist link and description, cover).
+
+Cost per video: `yt cost <name>` (and the studio's Cost pill and drawer tab) adds up the HeyGen credits charged for
+every clip made for it, tests and dropped clips included, and Claude Code's own dollar figure for every studio run and
+pipeline stage on it (an estimate on a subscription). `videos/<name>/costs.json` keeps that ledger and "final": the
+real numbers Dennis records at Results › Close the video. When he asks what a video cost, answer from `yt cost`; work
+done in a chat thread like this one isn't in it, so say so.
 
 In a thread, work on one video at a time; when a request names a video, read its `BRIEF.md`, `references.md` and
 answered questions first. A long thread that carries several videos costs far more on the work Mac: suggest a fresh
@@ -79,6 +90,17 @@ or "approve agents-3 with the face on the right". Then:
    if it refuses, say why. With an automatic render host (SSH or a share) instead, run `yt host` first and, when the
    home Mac isn't ready, ask whether he'll fix it or wants `yt run <name> render --here`.
 5. Keep replies short: what you changed, what starts next, and that a notification will come.
+
+## HeyGen lines (HubSpot videos only)
+
+Lines he didn't record, made by HeyGen: an avatar (his digital twin) or his voice only; the skill's "HeyGen lines" has the
+rules, and the studio's HeyGen box does the same. "heygen for agents-3: voice Dennis Speaking" / "agents-3: avatar
+Dennis Edson v2, avatar_v" -> `yt heygen use agents-3 --mode voice --voice "Dennis Speaking"` (or `--mode avatar
+--avatar ... --engine ...`); `yt heygen list agents-3` shows his avatars and voices. "agents-3: heygen line 'text' at
+2:10" (or "replace 2:08-2:11") -> `yt heygen say agents-3 "text" --at 130 [--replace 128-131]`, then tell him the quote
+and wait for his yes; on the yes, `yt heygen make agents-3 hN --yes`, then `yt heygen place agents-3 hN --at 130` and
+the rebuilds it lists (at A the review, at B compose, checks, snapshots and preview). Never make without his yes to
+that quote. "take out h2" -> `yt heygen unplace`; "drop h2" -> `yt heygen drop`.
 
 ## YouTube metadata
 

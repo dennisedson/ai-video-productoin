@@ -17,7 +17,8 @@ Do:
 2. tighten-cut, sliver, edge-audit to 0, apply-cut.py on the raw camera file with --grade none --vf scale=-2:1080 (the
    grade is chosen at Checkpoint A; the checkpoints work at 1080p and only the final render builds 4K), transcribe the
    flat cut with Parakeet, dead-air until it plans nothing, stutter-scan, and make the real
-   fixes (cut stutters at word boundaries by the audio; check every join by a fresh transcription).
+   fixes (cut stutters at word boundaries by the audio; check every join by a fresh transcription). The "inserts" in
+   cut-list.json are Dennis's HeyGen lines: keep them (apply-cut splices them; patch-cut refuses a range over one).
 3. Tutorial: decide the waits from activity.json and contact sheets (cut silent waits on both files; ramps.json for waits
    you talk through, unless the screen shows something you are reading or highlighting), pick the window crops in source
    time (screen-windows.py output + the frame-difference spike for each switch), run screen-cut.py --src-crops to

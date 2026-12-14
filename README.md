@@ -30,17 +30,43 @@ yt start agents-3          # recordings are in raw/: start the cut (the studio's
 
 - **Board:** every video by phase (ideation, script and direction, recording, cut, storyboard, render and music,
   packaging, publish, results) and what it waits on.
-- **A video's page:** the phase's steps and templates, the documents (brief, research, references, script,
-  teleprompter, recording sheet) in an editor with a preview, requests to Claude (each with a free-form option), a
-  chat with Claude for that video only, and its questions.
-- **Reviews (Checkpoint A, Checkpoint B, packaging):** press C to note the moment you're watching (the frame is kept),
-  drag on the frame to box what you mean, drag a still onto a note; "Send notes" hands them to Claude. Approve and the
-  title and thumbnail picks are buttons.
+- **A video's page:** one step at a time. Each step has its instructions and, right under them, what it needs: its
+  documents in an editor with a preview, its requests to Claude, its buttons, and a free-form request. The bar at the
+  bottom shows the stages and the steps of the stage you're in; Next marks the step done and moves on, and on an
+  approve step it approves. Open questions show at the top of every step; once you've answered all of a finished
+  run's questions, the answers go to a new Claude run that acts on them (otherwise "Send them to Claude now"). The chat
+  with Claude for that video only, its runs and the answered questions open in a drawer from the bar. Each step's
+  tools are listed in `phases.json`.
+- **Claude first:** arriving at a step with Next (or by approving the stage before) starts Claude's first pass on it,
+  in your voice (`profiles/<profile>/VOICE.md`): the research, the brief, one video or several, a check before you
+  approve, the script draft, a voice pass, the direction, the teleprompter, the link check, the metrics, the voice-file
+  lesson. It runs once per step and never over a document you've changed since a studio run wrote it (the step says
+  so and offers "Let Claude go first"); what it touches is backed up, and "Undo it" puts it back. Where it came from,
+  recording, the approvals and the upload stay yours; the cut, storyboard, render and YouTube package were already
+  Claude first.
+- **Recording, scene by scene:** "Plan the scenes" has one card per read and demo beat in the script: who says it
+  (you, your avatar or your voice), and the screens or clips for it, each with a note on what you want from it; or
+  one full demo video that Claude matches to the scenes. "Check the storyboard" shows frames from the footage with the
+  words under them, to approve. Choosing your avatar, your voice or files moves the video to that route; recording
+  yourself keeps the camera-and-screen steps. "Make the scenes and watch them" quotes each avatar or voice scene with
+  HeyGen (free), makes them only on your yes to the total or to one scene, and puts a rough preview together. The cut
+  is then built from the board (`scenes_cut.py`, Checkpoint A) in the headless tutorial look: your twin full frame for
+  the reads, its card beside the screen for asides, the screen full frame while demoing.
+- **Reviews (Checkpoint A, Checkpoint B, packaging):** the review is the step itself: just type while you watch and
+  the note pins that moment (the frame is kept; Enter saves it and plays on), drag on the frame to box what you mean,
+  drag a still onto a note; "Send notes" hands them to Claude. Approving is the next step, with the camera grade
+  picked there; the title and thumbnail picks are buttons.
 
 - **Series:** a video can be in several series or playlists ("Series…" on its page). Each series has a page with the
   videos in order, their phases and lengths, the playlist link, description and cover.
 - **Length:** under 6 minutes is the target, 10 the limit. Scripts and cuts show their length; when an idea is too
   big, Claude proposes a split ("Make this a series?"), and accepting it creates the other videos.
+- **Cost:** each video's page and board card show what it has spent: the HeyGen credits charged for every clip made
+  (scenes and tests, a dropped clip still counts) and Claude's estimate for every run (the studio's requests and chats,
+  the pipeline's cut, storyboard and YouTube stages, as Claude Code reports them). The pill at the top opens the
+  breakdown; Results › Close the video records the real numbers at the end (HeyGen's price per credit, the real Claude
+  cost when you have it). `yt cost agents-3` prints the same. Chats in a Claude thread outside the studio aren't
+  counted.
 
 Code: `.claude/skills/youtube-edit/pipeline/studio/` (Python standard library and plain HTML/JS; no npm). Tests:
 `cd .claude/skills/youtube-edit/pipeline/studio/tests && python3 -m unittest discover`. Design:

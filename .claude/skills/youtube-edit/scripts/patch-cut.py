@@ -33,6 +33,7 @@ if a.drop_flat:
     if not os.path.exists(cm_path):
         sys.exit("no cut-map.json at %s: run apply-cut.py first (flat times only mean something against the flat cut it made)" % cm_path)
     cm = json.load(open(cm_path)); segs = cm["segments"]; flat_d = float(cm["flat_duration"])
+    ins = [c for c in segs if c.get("insert")]; segs = [c for c in segs if not c.get("insert")]
     for c in segs:   # the map must describe THIS cut list (apply-cut snaps to the frame grid, so allow a frame)
         if not any(s["start"] - 0.05 <= c["src_start"] and c["src_end"] <= s["end"] + 0.05 for s in kept):
             sys.exit("cut-map.json does not match cut-list.json (source %.3f-%.3f is not kept): re-run apply-cut.py first"
@@ -47,6 +48,9 @@ if a.drop_flat:
             sys.exit("--drop-flat %s: every cut range needs finite numeric start < end" % spec)
         if A < 0 or B > flat_d + 0.001:
             sys.exit("--drop-flat %s: cut range is outside the flat duration bounds (0 - %.3f s)" % (spec, flat_d))
+        hit = [c["insert"] for c in ins if A < c["flat_end"] and c["flat_start"] < B]
+        if hit:
+            sys.exit("--drop-flat %s: covers HeyGen line %s; unplace it first (yt heygen unplace)" % (spec, ", ".join(hit)))
         # a range that reaches a join also takes the sub-frame remainder apply-cut's snap left at that edge (0.04 s)
         src = [(c["src_start"] + (A - c["flat_start"]) if A > c["flat_start"] else c["src_start"] - 0.04,
                 c["src_start"] + (B - c["flat_start"]) if B < c["flat_end"] else c["src_end"] + 0.04)

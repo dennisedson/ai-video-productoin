@@ -47,5 +47,5 @@ for p in "$YTIN"/*; do
     "$slug.$ext" "$profile" "$from" "$base" > "$W/youtube/source.json"
   state_set "$slug" queued "metadata only: $base"
   notify "YouTube metadata: $slug" "Started: transcribing $base for its YouTube metadata."
-  nohup bash "$PIPE/stage.sh" "$slug" youtube-only >> "$W/pipeline/stage.log" 2>&1 &
+  detach nohup bash "$PIPE/stage.sh" "$slug" youtube-only >> "$W/pipeline/stage.log" 2>&1 &
 done

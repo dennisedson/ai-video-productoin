@@ -3,6 +3,7 @@
   {
    "id": "ideation",
    "title": "Ideation",
+   "short": "Ideation",
    "where": "work",
    "goal": "One page that says who the video is for, what they get, and what you'll show.",
    "docs": [
@@ -14,29 +15,99 @@
     {
      "id": "origin",
      "title": "Start from where the idea came from",
-     "instructions": "A colleague's work: drop their files and add their links under Materials (Claude reads them on every run), and paste any Google Doc text into research.md. A problem: write who has it and what they try today. A feature: add the changelog and docs links. The brief's template already matches the origin you picked."
+     "short": "Where it came from",
+     "instructions": "A colleague's work: drop their files and add their links in Materials (Claude reads them on every run), and paste any Google Doc text into research.md. A problem: write who has it and what they try today in BRIEF.md. A feature: add the changelog and docs links. The brief's template already matches the origin you picked.",
+     "panels": [
+      "materials"
+     ],
+     "docs": [
+      "research.md",
+      "BRIEF.md"
+     ]
     },
     {
      "id": "research",
      "title": "Research",
-     "instructions": "Ask Claude to research the problem or feature (the form below). Keep what's useful in research.md, links in references.md.",
-     "done_file": "research.md"
+     "short": "Research",
+     "instructions": "Claude researches the idea first, from the title, the brief and the materials. Keep what's useful in research.md and the links in references.md; ask for more below.",
+     "done_file": "research.md",
+     "first": {
+      "form": "research",
+      "fields": {
+       "focus": "the idea as the title, BRIEF.md and the materials describe it: who has the problem, what they try today, and what the docs, the changelog and the community say"
+      },
+      "writes": [
+       "research.md"
+      ],
+      "adds": [
+       "references.md"
+      ]
+     },
+     "forms": [
+      "research"
+     ],
+     "docs": [
+      "research.md",
+      "references.md"
+     ]
     },
     {
      "id": "brief",
      "title": "Write the brief",
-     "instructions": "Fill BRIEF.md: the viewer, the promise (what they can do after), the demo, the links. Ask Claude to draft it from research.md if you like.",
-     "done_file": "BRIEF.md"
+     "short": "Brief",
+     "instructions": "Claude drafts BRIEF.md from the research first: the viewer, the promise (what they can do after), the demo, the links. Make it yours.",
+     "done_file": "BRIEF.md",
+     "first": {
+      "form": "draft-brief",
+      "writes": [
+       "BRIEF.md"
+      ]
+     },
+     "forms": [
+      "draft-brief"
+     ],
+     "docs": [
+      "BRIEF.md"
+     ]
     },
     {
      "id": "scope",
      "title": "One video or several?",
-     "instructions": "Under 6 minutes is the target, 10 the limit. If the brief covers more than that, two audiences, or parts that stand alone, ask for a split: you get a proposal to accept, and the other videos are created for you."
+     "short": "One or several",
+     "instructions": "Under 6 minutes is the target, 10 the limit. Claude checks first whether the brief is more than one video (more than that, two audiences, or parts that stand alone); if it is, its proposal shows here to change and accept, and the other videos are created for you.",
+     "first": {
+      "form": "scope",
+      "adds": [
+       "BRIEF.md"
+      ]
+     },
+     "forms": [
+      "scope"
+     ],
+     "panels": [
+      "split"
+     ]
     },
     {
      "id": "approve",
      "title": "Approve the brief",
-     "instructions": "When the brief reads right, approve the phase. The script starts from it."
+     "short": "Approve",
+     "instructions": "Claude checks the brief first, and its notes show here. \"Fix these\" has Claude fix what it found and ask you what only you know; when it reads right, approve it. The script starts from it.",
+     "first": {
+      "form": "check-brief",
+      "fix": [
+       "BRIEF.md",
+       "research.md",
+       "references.md"
+      ]
+     },
+     "show": [
+      "BRIEF.md"
+     ],
+     "forms": [
+      "check-brief"
+     ],
+     "approve": true
     }
    ],
    "forms": [
@@ -65,6 +136,12 @@
      "prompt": "Read BRIEF.md and research.md. Estimate the finished length (read-aloud lines at 150 words a minute, about 45 s per demo step). If it fits under the target in one video for one audience, say so and why. If not, propose a split with core.py propose-split (each part with a one-line promise, its length, and what it assumes from the part before), and add a 'Length' line to BRIEF.md with the estimate."
     },
     {
+     "id": "check-brief",
+     "label": "Check the brief before I approve",
+     "fields": [],
+     "prompt": "Check BRIEF.md before Dennis approves it, against research.md, references.md and the materials: a claim without a source, a promise that isn't one sentence of what the viewer can do after, a demo without the result that stays on screen, a link that isn't in references.md, wording that doesn't sound like him (VOICE.md). Don't edit anything. Start your reply with **Ready.** or **Not ready.** on its own line, then number the fixes; mark one that only Dennis can settle (a fact, a name, a title, a choice) with \"(ask Dennis)\"."
+    },
+    {
      "id": "freeform",
      "label": "Something else",
      "fields": [
@@ -81,6 +158,7 @@
   {
    "id": "script",
    "title": "Script and direction",
+   "short": "Script",
    "where": "work",
    "goal": "A script in your voice: the parts you read on the teleprompter, the demo beats you ad-lib, and everything you'll paste. Under 6 minutes (the page shows the estimate).",
    "docs": [
@@ -93,29 +171,122 @@
     {
      "id": "draft",
      "title": "Draft the script",
-     "instructions": "Ask Claude for a draft from the brief (it reads your voice file). Read-aloud lines go in > blockquotes; demo beats start with → demo:; anything you'll paste goes in a ```copy: Label block.",
-     "done_file": "SCRIPT.md"
+     "short": "Draft",
+     "instructions": "Claude drafts the script from the brief first, in your voice (VOICE.md). Read-aloud lines go in > blockquotes; demo beats start with → demo:; anything you'll paste goes in a ```copy: Label block.",
+     "done_file": "SCRIPT.md",
+     "first": {
+      "form": "draft-script",
+      "fields": {
+       "length": "under {target} minutes"
+      },
+      "writes": [
+       "SCRIPT.md"
+      ],
+      "adds": [
+       "references.md"
+      ]
+     },
+     "panels": [
+      "length"
+     ],
+     "forms": [
+      "draft-script"
+     ],
+     "docs": [
+      "SCRIPT.md"
+     ]
     },
     {
      "id": "voice",
      "title": "Make it yours",
-     "instructions": "Edit until it sounds like you. Keep the reads short: the hook, the setup, the transitions, the sign-off. Demos stay beats you talk over."
-    },
-    {
-     "id": "sheets",
-     "title": "Make the teleprompter and recording sheet",
-     "instructions": "The button below turns SCRIPT.md into teleprompter.txt (only the reads) and recording-sheet.md (the outline and every copy item in order). Links in copy blocks go into references.md.",
-     "done_file": "teleprompter.txt"
+     "short": "Make it yours",
+     "instructions": "Claude does a voice pass first (VOICE.md: your openers, your phrasing, your sign-off). Then edit until it sounds like you. Keep the reads short: the hook, the setup, the transitions, the sign-off. Demos stay beats you talk over.",
+     "first": {
+      "form": "tighten",
+      "fields": {
+       "what": "a voice pass: read VOICE.md, then make every read-aloud line sound like Dennis (his openers, his phrasing, his sign-off, no hype words), each short enough for a teleprompter line or two. Keep the demo beats, the copy blocks and the claims as they are."
+      },
+      "writes": [
+       "SCRIPT.md"
+      ]
+     },
+     "panels": [
+      "length"
+     ],
+     "docs": [
+      "SCRIPT.md"
+     ],
+     "forms": [
+      "tighten"
+     ]
     },
     {
      "id": "shots",
      "title": "Direction",
-     "instructions": "Note in the script where results must stay on screen (hold 2 s), where text must be readable (a zoom), and the b-roll you want, with its source."
+     "short": "Direction",
+     "instructions": "Holds where a result must stay on screen (2 s), zooms where screen text must be readable, and the b-roll you want, with its source. Claude adds them to the demo beats first; change what you like.",
+     "first": {
+      "form": "direction",
+      "adds": [
+       "SCRIPT.md"
+      ]
+     },
+     "forms": [
+      "direction"
+     ],
+     "docs": [
+      "SCRIPT.md"
+     ]
+    },
+    {
+     "id": "sheets",
+     "title": "Make the teleprompter and recording sheet",
+     "short": "Teleprompter",
+     "instructions": "Made from SCRIPT.md: teleprompter.txt (only the reads) and recording-sheet.md (the outline, the holds and zooms, and every copy item in order). Links in copy blocks go into references.md. It's rebuilt whenever SCRIPT.md changed since.",
+     "done_file": "teleprompter.txt",
+     "first": {
+      "action": "sheets",
+      "writes": [
+       "teleprompter.txt",
+       "recording-sheet.md"
+      ],
+      "adds": [
+       "references.md"
+      ],
+      "stale_from": "SCRIPT.md"
+     },
+     "actions": [
+      "sheets"
+     ],
+     "docs": [
+      "teleprompter.txt",
+      "recording-sheet.md"
+     ]
     },
     {
      "id": "approve",
      "title": "Approve the script",
-     "instructions": "Approve when you're ready to record."
+     "short": "Approve",
+     "instructions": "Claude checks the script first (length, voice, sources), and its notes show here. \"Fix these\" has Claude fix what it found and ask you what only you know; approve when you're ready to record.",
+     "first": {
+      "form": "check-script",
+      "fix": [
+       "SCRIPT.md",
+       "references.md",
+       "teleprompter.txt",
+       "recording-sheet.md"
+      ]
+     },
+     "panels": [
+      "length"
+     ],
+     "show": [
+      "SCRIPT.md"
+     ],
+     "forms": [
+      "check-script"
+     ],
+     "approve": true
     }
    ],
    "actions": [
@@ -149,6 +320,18 @@
      "prompt": "Edit SCRIPT.md: {what}. Keep the format and Dennis's voice. Then say what you changed."
     },
     {
+     "id": "direction",
+     "label": "Add the direction",
+     "fields": [],
+     "prompt": "Add the direction to SCRIPT.md. In the demo beat it belongs to, append '(hold 2 s on <the result>)' where a result must stay on screen and '(zoom: <what must be readable>)' where screen text is small, without changing the beat's words; under a beat, add b-roll you'd use as its own line 'B-roll: <what> (source: <where it comes from>)'. Don't change any read-aloud line or copy block. Then say what you added."
+    },
+    {
+     "id": "check-script",
+     "label": "Check the script before I approve",
+     "fields": [],
+     "prompt": "Check SCRIPT.md before Dennis approves it: the length against the target (read-aloud lines at 150 words a minute, 45 s a demo beat), reads that don't sound like him (VOICE.md) or run longer than a teleprompter line or two, claims the sources don't back, copy blocks whose links aren't in references.md, demo beats without a hold on their result, and whether teleprompter.txt and recording-sheet.md are older than SCRIPT.md. Don't edit anything. Start your reply with **Ready.** or **Not ready.** on its own line, then number the fixes; mark one that only Dennis can settle (a fact, a name, a title, a choice) with \"(ask Dennis)\"."
+    },
+    {
      "id": "freeform",
      "label": "Something else",
      "fields": [
@@ -165,41 +348,130 @@
   {
    "id": "recording",
    "title": "Recording",
+   "short": "Recording",
    "where": "work",
-   "goal": "Camera with the mic, and the screen recording, into raw/.",
+   "goal": "The footage for every scene: you on camera, your avatar or your voice, and the screens that go with them.",
    "docs": [
     "teleprompter.txt",
     "recording-sheet.md"
    ],
    "steps": [
     {
+     "id": "scenes",
+     "title": "Plan the scenes",
+     "short": "Scenes",
+     "instructions": "Every scene from the script, in order. Pick who says each one (you, your avatar or your voice), and add the screens or clips that go with it, each with a note on what you want from it. Or use one full demo video, and Claude matches it to the scenes.",
+     "first": {
+      "form": "plan-scenes"
+     },
+     "panels": [
+      "scenes"
+     ]
+    },
+    {
+     "id": "storyboard",
+     "title": "Check the storyboard",
+     "short": "Storyboard",
+     "route": "scenes",
+     "instructions": "Claude matches the footage to each scene and shows frames from it. Approve it, or ask for changes below.",
+     "first": {
+      "form": "match-scenes"
+     },
+     "panels": [
+      "storyboard"
+     ]
+    },
+    {
      "id": "setup",
      "title": "Before you record",
-     "instructions": "Teleprompter loaded with teleprompter.txt; recording-sheet.md open for copy and paste; a test account, not production; notifications off; the browser zoom you want readable."
+     "short": "Before",
+     "route": "record",
+     "instructions": "Teleprompter loaded with teleprompter.txt (rebuilt here if SCRIPT.md changed since); recording-sheet.md open for copy and paste; a test account, not production; notifications off; the browser zoom you want readable.",
+     "first": {
+      "action": "sheets",
+      "writes": [
+       "teleprompter.txt",
+       "recording-sheet.md"
+      ],
+      "adds": [
+       "references.md"
+      ],
+      "stale_from": "SCRIPT.md"
+     },
+     "show": [
+      "teleprompter.txt",
+      "recording-sheet.md"
+     ]
     },
     {
      "id": "habits",
      "title": "While you record",
-     "instructions": "Hold every result on screen for 2 s before moving on. For a retake, pause and restart the whole sentence (say 'scratch that' if you like; the cut finds it). Say the links out loud when you mention them, so the description can point to them."
+     "short": "While recording",
+     "route": "record",
+     "instructions": "Hold every result on screen for 2 s before moving on. For a retake, pause and restart the whole sentence (say 'scratch that' if you like; the cut finds it). Say the links out loud when you mention them, so the description can point to them.",
+     "show": [
+      "recording-sheet.md"
+     ]
     },
     {
      "id": "files",
      "title": "Put the files in raw/",
-     "instructions": "Drop the camera file and the screen file into this video's raw/ folder (the Finder button below), or into videos/_inbox/<this video's name>/. Enhanced audio: drop the WAV in too.",
-     "done_file": "raw"
+     "short": "Files in raw/",
+     "route": "record",
+     "instructions": "Drop the camera file and the screen file into this video's raw/ folder (Open raw/ in Finder), or into videos/_inbox/<this video's name>/. Enhanced audio: drop the WAV in too. The list below updates as they land.",
+     "done_file": "raw",
+     "panels": [
+      "raw"
+     ]
+    },
+    {
+     "id": "make",
+     "title": "Make the scenes and watch them",
+     "short": "Make it",
+     "route": "scenes",
+     "instructions": "HeyGen makes each avatar and voice scene from what it says on the scene board. The quotes come first and cost nothing; nothing is spent until you say yes to the total, or to one scene. When the scenes are made, the preview puts itself together here: your avatar for the reads, the footage and placeholders under its voice for the demos.",
+     "first": {
+      "action": "scenes-quote"
+     },
+     "panels": [
+      "make"
+     ]
     },
     {
      "id": "start",
      "title": "Start the cut",
-     "instructions": "When the files are in, start the cut. A notification and this page tell you when Checkpoint A is ready."
+     "short": "Start the cut",
+     "route": "record",
+     "instructions": "When the files are in, start the cut. A notification and this page tell you when Checkpoint A is ready.",
+     "panels": [
+      "raw"
+     ],
+     "actions": [
+      "start-cut",
+      "start-cut-fast"
+     ]
     }
    ],
    "actions": [
     "finder-raw",
     "start-cut",
-    "start-cut-fast"
+    "start-cut-fast",
+    "scenes-quote",
+    "scenes-preview"
    ],
    "forms": [
+    {
+     "id": "plan-scenes",
+     "label": "Plan the scenes",
+     "fields": [],
+     "prompt": "Plan this video's scenes. `python3 .claude/skills/youtube-edit/pipeline/studio/scenes.py show <name>` lists them: one per read-aloud group and demo beat in SCRIPT.md, with who says each (me, avatar or voice) and any files Dennis added. For a scene with no \"need\", write what it needs on screen, in a few words, with `python3 .claude/skills/youtube-edit/pipeline/studio/scenes.py set <name> KEY --need \"...\"`. For a demo scene that his avatar or his voice narrates (who is avatar or voice) and that has no \"says\" yet, write what it says over the footage, in Dennis's voice (VOICE.md): the way he'd ad-lib the beat, from its notes and the materials, about 2.5 words a second for the beat's (~Ns) time, with `python3 .claude/skills/youtube-edit/pipeline/studio/scenes.py set <name> KEY --says \"...\"`. Where a file in materials/ other than the full demo video fits a scene, attach it with `python3 .claude/skills/youtube-edit/pipeline/studio/scenes.py attach <name> KEY materials/FILE --note \"what to use from it\"` (add --from and --to in seconds when you can tell from the file). Don't change who says a scene, and don't touch anything Dennis added or wrote. Reply with the scenes that still have no footage."
+    },
+    {
+     "id": "match-scenes",
+     "label": "Match the footage to the scenes",
+     "fields": [],
+     "prompt": "Match the footage to the scenes. `python3 .claude/skills/youtube-edit/pipeline/studio/scenes.py show <name>` lists them, with Dennis's note on each file and on the full demo video (\"demo\"). Read the footage first: for a video with speech, extract its audio (ffmpeg -i FILE -ac 1 -ar 16000 work/match-N.wav) and transcribe it (npx --yes hyperframes transcribe work/match-N.wav -d work/match-N --engine parakeet --json); for every video, look at frames every few seconds (ffmpeg contact sheets into work/). With a full demo, give each scene the stretch of it that shows what the scene says: `python3 .claude/skills/youtube-edit/pipeline/studio/scenes.py match <name> KEY DEMO_FILE --from S --to E --why \"one line\"`. For a scene's own files, pick the stretch its note asks for with `python3 .claude/skills/youtube-edit/pipeline/studio/scenes.py attach <name> KEY FILE --from S --to E`. For a scene nothing fits, add a placeholder card that says what's missing: `python3 .claude/skills/youtube-edit/pipeline/studio/scenes.py placeholder <name> KEY \"what's missing\"`. Then run `python3 .claude/skills/youtube-edit/pipeline/studio/scenes.py frames <name>`. Reply with one line per scene: what it shows and from where, then what's missing."
+    },
     {
      "id": "freeform",
      "label": "Something else",
@@ -217,6 +489,7 @@
   {
    "id": "cut",
    "title": "Cut (Checkpoint A)",
+   "short": "Cut",
    "where": "work",
    "review": "A",
    "goal": "The paper cut: what's kept, what's dropped, the camera grade.",
@@ -228,12 +501,33 @@
     {
      "id": "watch",
      "title": "Watch the cut",
-     "instructions": "Open the review. Press C to comment at the moment you're watching; draw a box on the frame if it's about something on screen."
+     "short": "Watch",
+     "instructions": "Note what should change as you watch: just type, and the note pins to the moment you started (Enter saves it and the cut plays on); a box drawn on the frame points at something on screen. Send the notes and Claude changes the cut; the new review comes back here.",
+     "review": "A"
+    },
+    {
+     "id": "heygen",
+     "title": "Lines you didn't record (HeyGen)",
+     "short": "HeyGen",
+     "instructions": "Optional. A line you flubbed or never said, made by your digital twin (Avatar) or in your cloned voice (Voice) and placed into the cut. Adding a line is free and shows its quote; making it spends HeyGen credits.",
+     "profile": "hubspot",
+     "panels": [
+      "heygen"
+     ]
     },
     {
      "id": "notes",
-     "title": "Send notes or approve",
-     "instructions": "Send notes to have Claude change the cut, or approve (with a grade) to start the storyboard."
+     "title": "Approve the cut",
+     "short": "Approve",
+     "instructions": "Pick the camera grade and approve: the storyboard starts. Or rerun the cut stage from the start.",
+     "actions": [
+      "approve-a",
+      "rerun-cut"
+     ],
+     "docs": [
+      "PAPER-CUT.md",
+      "notes.txt"
+     ]
     }
    ],
    "actions": [
@@ -258,6 +552,7 @@
   {
    "id": "storyboard",
    "title": "Storyboard (Checkpoint B)",
+   "short": "Storyboard",
    "where": "work",
    "review": "B",
    "goal": "Layout, overlays, zooms, the sting and the end card, in a preview you can watch.",
@@ -269,12 +564,33 @@
     {
      "id": "watch",
      "title": "Watch the preview",
-     "instructions": "Open the review. Comment on moments and boxes; drag a still into a comment to point at it."
+     "short": "Watch",
+     "instructions": "Note moments and boxes as you watch: just type, and the note pins to the moment you started (Enter saves it and the preview plays on); drag a still into a note to point at it. Send the notes for another round; the new preview comes back here.",
+     "review": "B"
+    },
+    {
+     "id": "heygen",
+     "title": "Lines you didn't record (HeyGen)",
+     "short": "HeyGen",
+     "instructions": "Optional. A line you flubbed or never said, made by your digital twin (Avatar) or in your cloned voice (Voice) and placed into the cut. Adding a line is free and shows its quote; making it spends HeyGen credits. Placing one now rebuilds the storyboard's preview.",
+     "profile": "hubspot",
+     "panels": [
+      "heygen"
+     ]
     },
     {
      "id": "notes",
-     "title": "Send notes or approve",
-     "instructions": "Send notes for another round, or approve to hand the render off and draft the YouTube package."
+     "title": "Approve the storyboard",
+     "short": "Approve",
+     "instructions": "Approve to hand the render off and draft the YouTube package beside it. Or rerun the storyboard stage.",
+     "actions": [
+      "approve-b",
+      "rerun-storyboard"
+     ],
+     "docs": [
+      "CHECKPOINT-B.md",
+      "notes.txt"
+     ]
     }
    ],
    "actions": [
@@ -299,6 +615,7 @@
   {
    "id": "render",
    "title": "Render and music (home Mac)",
+   "short": "Render",
    "where": "home",
    "goal": "The 4K render, with music picked on the home Mac, back here and imported.",
    "docs": [],
@@ -306,17 +623,23 @@
     {
      "id": "carry",
      "title": "Carry the bundle over",
+     "short": "Carry it over",
      "instructions": "Drag ~/Desktop/<name>-render.zip through Screen Sharing into the home Mac's videos/_render-inbox/."
     },
     {
      "id": "music",
      "title": "Pick the music (home Mac)",
+     "short": "Music",
      "instructions": "The home Mac's studio shows five samples while it renders; pick one there (yt music <name> N)."
     },
     {
      "id": "back",
      "title": "Bring the video back",
-     "instructions": "Drag the finished video (and chapters.txt) from the home Mac's _render-inbox/<name>/out/ to this Mac, then import it below."
+     "short": "Bring it back",
+     "instructions": "Drag the finished video (and chapters.txt) from the home Mac's _render-inbox/<name>/out/ to this Mac, then import it.",
+     "actions": [
+      "import"
+     ]
     }
    ],
    "actions": [
@@ -340,6 +663,7 @@
   {
    "id": "packaging",
    "title": "Packaging",
+   "short": "Packaging",
    "where": "work",
    "review": "package",
    "goal": "Title, description, thumbnail, links, captions, cards: ready to upload.",
@@ -351,22 +675,60 @@
     {
      "id": "draft",
      "title": "The YouTube draft",
-     "instructions": "Drafted beside the render. Rebuild it after any change (button below)."
+     "short": "YouTube draft",
+     "instructions": "Drafted beside the render. Rebuild it after any change.",
+     "actions": [
+      "youtube"
+     ],
+     "forms": [
+      "description"
+     ],
+     "show": [
+      "youtube/YOUTUBE.md"
+     ]
     },
     {
      "id": "links",
      "title": "Links",
-     "instructions": "Every link in references.md is checked and shortened on hsdev.fyi (Shorten). Scheduled links (a blog post not live yet) are listed to check before upload."
+     "short": "Links",
+     "instructions": "Claude opens every link in references.md first and marks its status; Shorten then makes the hsdev.fyi links. Scheduled links (a blog post not live yet) are listed to check before upload.",
+     "first": {
+      "form": "check-links",
+      "adds": [
+       "references.md"
+      ]
+     },
+     "actions": [
+      "shorten"
+     ],
+     "forms": [
+      "check-links"
+     ],
+     "docs": [
+      "references.md"
+     ]
     },
     {
      "id": "thumbnail",
      "title": "Thumbnail",
-     "instructions": "Pick the face (your headshot, a guest's, a frame), then the option you like in the review."
+     "short": "Thumbnail",
+     "instructions": "Pick the face (your headshot, a guest's, a frame) and the headline words, redraw, then choose one on the next step.",
+     "panels": [
+      "thumbs"
+     ],
+     "forms": [
+      "thumb-words"
+     ],
+     "actions": [
+      "thumb"
+     ]
     },
     {
      "id": "pick",
      "title": "Pick the title and thumbnail",
-     "instructions": "In the review: one title, one thumbnail. The rest are dropped."
+     "short": "Pick",
+     "instructions": "One title, one thumbnail: the rest are dropped. Notes on the video or the package go to Claude.",
+     "review": "package"
     }
    ],
    "actions": [
@@ -401,6 +763,12 @@
      "prompt": "Write three new thumbnail options in youtube/metadata.json (headline with | for the line break, 2 to 5 words, the key word, eyebrow, face as before): {idea}. Then run yt thumb <name>."
     },
     {
+     "id": "check-links",
+     "label": "Check every link",
+     "fields": [],
+     "prompt": "Open every link in references.md and youtube/links.tsv. In references.md, set each row's Status (live, redirects to <where>, 404, or scheduled when it isn't published yet) and today's date in Checked, and fix a label that doesn't match its page. Don't shorten links and don't add new ones. Reply with anything broken or scheduled."
+    },
+    {
      "id": "freeform",
      "label": "Something else",
      "fields": [
@@ -417,6 +785,7 @@
   {
    "id": "publish",
    "title": "Publish",
+   "short": "Publish",
    "where": "work",
    "goal": "Uploaded, scheduled or live, recorded in the catalog, archived in Drive.",
    "docs": [
@@ -426,17 +795,29 @@
     {
      "id": "upload",
      "title": "Upload",
-     "instructions": "Video, title, description, captions.srt, thumbnail, cards, end screen, the playlist. Open any 'scheduled' link first."
+     "short": "Upload",
+     "instructions": "Video, title, description, captions.srt, thumbnail, cards, end screen, the playlist. Open any 'scheduled' link first.",
+     "show": [
+      "youtube/YOUTUBE.md"
+     ]
     },
     {
      "id": "record",
      "title": "Record it",
-     "instructions": "Paste the YouTube link (and the go-live date if scheduled) in the form below."
+     "short": "Record it",
+     "instructions": "Paste the YouTube link (and the go-live date if scheduled).",
+     "forms": [
+      "published"
+     ]
     },
     {
      "id": "drive",
      "title": "Archive to Drive",
-     "instructions": "Copy the video and its files to the team Drive (button below)."
+     "short": "Drive",
+     "instructions": "Copy the video and its files to the team Drive.",
+     "actions": [
+      "drive"
+     ]
     }
    ],
    "actions": [
@@ -477,6 +858,7 @@
   {
    "id": "results",
    "title": "Results",
+   "short": "Results",
    "where": "work",
    "goal": "How it did, and what the next script should learn.",
    "docs": [
@@ -486,17 +868,45 @@
     {
      "id": "metrics",
      "title": "Metrics after two weeks",
-     "instructions": "Views, thumbnail click-through, average view duration, retention around the sting, link clicks by placement. Pull them (form) or type them into results.md."
+     "short": "Metrics",
+     "instructions": "Claude pulls them first: views, thumbnail click-through, average view duration, retention around the sting, link clicks by placement. Best two weeks after it goes live; or type them into results.md.",
+     "first": {
+      "form": "metrics",
+      "writes": [
+       "results.md"
+      ]
+     },
+     "forms": [
+      "metrics"
+     ],
+     "docs": [
+      "results.md"
+     ]
     },
     {
      "id": "voice",
      "title": "Teach the voice file",
-     "instructions": "Ask Claude to compare SCRIPT.md with what you actually said and propose changes to your voice file."
+     "short": "Voice file",
+     "instructions": "Claude compares SCRIPT.md with what you actually said and proposes changes to your voice file, as a question for you; it never edits VOICE.md itself.",
+     "first": {
+      "form": "voice-learn"
+     },
+     "forms": [
+      "voice-learn"
+     ]
     },
     {
      "id": "close",
      "title": "Close the video",
-     "instructions": "Approve the phase when you've read the results."
+     "short": "Close",
+     "instructions": "Record what the video really cost, then close it when you've read the results. The studio fills in what it counted: the HeyGen credits charged for every clip and Claude's estimate for every run. Add HeyGen's price per credit and the real Claude cost when you have them.",
+     "panels": [
+      "cost"
+     ],
+     "show": [
+      "results.md"
+     ],
+     "approve": true
     }
    ],
    "forms": [

@@ -14,6 +14,7 @@ cat > "$PLIST" <<PL
   <key>ProgramArguments</key><array><string>/bin/bash</string><string>-c</string><string>. "$PIPE/lib.sh"; exec python3 "$PIPE/studio/server.py" --port ${STUDIO_PORT:-4040}</string></array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
+  <key>AbandonProcessGroup</key><true/>
   <key>StandardOutPath</key><string>$ROOT/videos/.studio.log</string>
   <key>StandardErrorPath</key><string>$ROOT/videos/.studio.log</string>
 </dict></plist>

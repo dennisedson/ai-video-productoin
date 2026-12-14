@@ -11,6 +11,11 @@ INBOX="$ROOT/videos/_inbox"
 
 log() { mkdir -p "$INBOX"; echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$INBOX/pipeline.log"; }
 
+# detach CMD...: run CMD in its own session, so a stage started from the studio outlives a restart of the studio
+# (launchd stops the studio's whole process group; macOS has no setsid command). It drops the studio run's id: a stage's
+# questions aren't that click's run, so they wait for "Send them to Claude now" instead of an automatic answers run.
+detach() { env -u STUDIO_JOB -u STUDIO_VIDEO python3 -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' "$@"; }
+
 # state.json in the video folder: {"stage": "...", "history": [{"stage", "at", "note"}]}
 state_get() { python3 -c 'import json,sys
 try: print(json.load(open(sys.argv[1])).get("stage",""))

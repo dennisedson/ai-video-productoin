@@ -209,8 +209,11 @@ kept_total = sum(s["end"] - s["start"] for s in segments)
 removed.sort(key=lambda r: r["start"])
 
 os.makedirs(args.out_dir, exist_ok=True)
-json.dump({"source_duration": args.duration, "kept_seconds": round(kept_total, 2), "kept": segments, "removed": removed},
-          open(os.path.join(args.out_dir, "cut-list.json"), "w"), indent=1)
+prev = os.path.join(args.out_dir, "cut-list.json")
+carry = (json.load(open(prev)).get("inserts") if os.path.exists(prev) else None) or []
+json.dump(dict({"source_duration": args.duration, "kept_seconds": round(kept_total, 2), "kept": segments, "removed": removed},
+               **({"inserts": carry} if carry else {})),
+          open(prev, "w"), indent=1)
 
 lines = ["# Paper cut", "", "Raw %.1fs -> kept %.1fs (%d segments). Struck-through = removed, reason in brackets." %
          (args.duration, kept_total, len(segments)), ""]

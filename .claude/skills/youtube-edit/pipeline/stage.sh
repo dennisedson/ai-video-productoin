@@ -134,6 +134,10 @@ storyboard)
   notify "YouTube edit: $NAME" "Checkpoint B (storyboard + preview) is ready to review." "$ROOT/$W/REVIEW-B.html"
   ;;
 render)
+  # A scenes video (scenes-cut.json: HeyGen twin + demo footage) checks at 1080p; its screen is rebuilt at 4K before the render.
+  if [ -f "$W/scenes-cut.json" ]; then
+    run python3 "$PIPE/studio/scenes_cut.py" build "$NAME" --size 2160 --no-review
+  fi
   # With RENDER_HOST_DIR set (the work Mac: the home Mac's Video folder, mounted or user@host:/path over SSH), the render
 # runs on the home Mac.
   # When the home Mac isn't ready, ask: never fall back to rendering here on its own. `yt run NAME render --here` skips it.
