@@ -346,7 +346,8 @@ def delete_series(sslug):
 
 # ---- delete a video: to the Trash, never removed outright --------------------------------------------------------------
 BUSY = ("queued", "cutting", "storyboarding", "rendering", "transcribing", "drafting")
-STAGE_DONE = {"cutting": "awaiting-A", "storyboarding": "awaiting-B", "transcribing": "drafting", "drafting": "youtube-ready"}
+STAGE_DONE = {"cutting": "awaiting-A", "storyboarding": "awaiting-B", "transcribing": "drafting", "drafting": "youtube-ready",
+              "rendering": ("awaiting-import", "awaiting-music", "done")}   # the work Mac's bundle, or a render on this Mac
 _typical = {"sig": None, "val": {}}
 
 
@@ -361,7 +362,8 @@ def stage_typical(stage):
         for p in paths:
             h = (_read(p, {}) or {}).get("history") or []
             for a, b in zip(h, h[1:]):
-                if STAGE_DONE.get(a.get("stage")) != b.get("stage"):
+                nxt = STAGE_DONE.get(a.get("stage"))
+                if b.get("stage") not in (nxt if isinstance(nxt, tuple) else (nxt,)):
                     continue
                 try:
                     d = time.mktime(time.strptime(b["at"], "%Y-%m-%d %H:%M:%S")) - time.mktime(time.strptime(a["at"], "%Y-%m-%d %H:%M:%S"))

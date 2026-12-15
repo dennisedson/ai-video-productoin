@@ -207,6 +207,20 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(j["exit"], 0)
         self.assertIn("youtube v1", j["log"])
 
+    def test_an_approval_starts_its_stage_once(self):
+        p = os.path.join(self.core.videos_dir(), "v1", "state.json")
+        json.dump({"stage": "awaiting-B", "history": []}, open(p, "w"))
+        st, body = self.call("POST", "/api/videos/v1/action", {"action": "approve-b"})
+        self.assertEqual(st, 200)
+        j = self.core.wait_job("v1", body["job"], 10)
+        self.assertIn("run v1 render", j["log"]); self.assertIn("run v1 youtube", j["log"])
+        json.dump({"stage": "rendering", "history": []}, open(p, "w"))
+        st, body = self.call("POST", "/api/videos/v1/action", {"action": "approve-b"})
+        self.assertEqual(st, 400)
+        self.assertIn("the pipeline is rendering", body["error"])
+        self.assertEqual(self.call("POST", "/api/videos/v1/action", {"action": "approve-a"})[0], 400)
+        self.assertEqual(open(os.path.join(self.core.videos_dir(), "v1", "approvals", "B.md")).read().count("approve v1"), 1)
+
     def test_request_runs_claude(self):
         st, body = self.call("POST", "/api/videos/v1/request", {"phase": "ideation", "form": "freeform", "fields": {"text": "hello there"}})
         self.assertEqual(st, 200)
@@ -295,6 +309,10 @@ class ServerTest(unittest.TestCase):
         st, d = self.call("GET", "/api/videos/v1")
         row = [x for x in d["working"] if x["kind"] == "stage"][0]
         self.assertEqual((row["typical"], row["runs"]), (85 * 60, 2))      # the median of 80 and 90 min; the failed run is left out
+        d = os.path.join(self.core.videos_dir(), "old3"); os.makedirs(d, exist_ok=True)
+        _json.dump({"stage": "awaiting-import", "history": [{"stage": "rendering", "at": "2026-12-14 18:32:08", "note": "making the hand-off bundle"},
+                                                            {"stage": "awaiting-import", "at": "2026-12-14 18:34:44", "note": ""}]}, open(os.path.join(d, "state.json"), "w"))
+        self.assertEqual(self.core.stage_typical("rendering"), (156.0, 1))  # the bundle: rendering hands on to awaiting-import
 
     def test_teleprompter_first_pass_only_when_stale(self):
         self.call("POST", "/api/videos/v1/phase", {"phase": "script", "set": "script"})

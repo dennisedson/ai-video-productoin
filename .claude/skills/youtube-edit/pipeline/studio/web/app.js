@@ -195,8 +195,9 @@ async function videoPage(name, pid, sid, review) {
   const t = toolsOf(d, p, s), at = all.findIndex(([x, y]) => x === p && y === s), k = ss.indexOf(s);
   const past = pIdx(d, p.id) < pIdx(d, d.phase), done = isDone(d, p, s), cp = d.phases[pIdx(d, d.phase)] || p;
   const act = (t.actions || []).find(a => a === "approve-a" || a === "approve-b");
+  const clicked = act && approving[`${name}/${act}`] && Date.now() - approving[`${name}/${act}`] < 15 * 60000;
   const go = t.approve && p.id === d.phase && !(d.progress[p.id] || {}).approved ? ["approve", t.title]
-    : act && d.stage === (act === "approve-a" ? "awaiting-A" : "awaiting-B") ? ["act", ACTION_LABELS[act]] : null;
+    : act && d.stage === (act === "approve-a" ? "awaiting-A" : "awaiting-B") ? (clicked ? ["started", "Approved, starting"] : ["act", ACTION_LABELS[act]]) : null;
   const mine = d.jobs.filter(j => j.phase === p.id && j.step === s.id);
   const fs = (d.first || {})[`${p.id}/${s.id}`] || {}, locked = !!fs.running || !!(fs.fix && fs.fix.running) || mine.some(j => j.running);
   const say = x => esc(String(x || "").replace(/<this video's name>|<name>/g, name));
@@ -622,16 +623,20 @@ function splitPanelHtml(d) {
   if (sp && sp.status === "accepted") return `<div class="panel">This video is part 1 of <a href="#/s/${encodeURIComponent(slugOf(sp.series))}">${esc(sp.series)}</a>.</div>`;
   return `<div class="panel muted small">${sp && sp.status === "declined" ? "You kept this as one video." : "No split proposed. If Claude finds more than one video here, its proposal shows up here, to change and accept."}</div>`;
 }
+const approving = {};   // "name/approve-b" -> when Approve was clicked: until the stage says it started, the box says so
 function actionsHtml(d, acts, go) {
   const plain = [], boxes = [];
   acts.forEach(a => {
     if (a === "approve-a" || a === "approve-b") {
       const A = a === "approve-a", ready = d.stage === (A ? "awaiting-A" : "awaiting-B"), inBar = go && go[0] === "act", label = A ? "Approve the cut" : "Approve the storyboard";
+      const at = approving[`${d.video.name}/${a}`], started = ready && at && Date.now() - at < 15 * 60000;
+      const when = started ? new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
       boxes.push(`<div class="panel approve" data-approve-box="${a}">
         ${A ? `<div class="grades"><span>Camera grade</span>${["blacks", "punchier", "none"].map(g => `<label><input type="radio" name="grade" value="${g}" ${g === "blacks" ? "checked" : ""}> ${g}</label>`).join("")}</div>` : ""}
         <input name="note" placeholder="Anything to add (optional)" autocomplete="off">
-        <div class="go"><button class="btn primary" data-approve-act="${a}" ${ready ? "" : "disabled"} ${inBar ? "hidden" : ""}>${label}</button>
-          <span class="small muted">${ready ? `${inBar ? `Then approve with “${label}” in the bar below. ` : ""}${A ? "The storyboard starts in the background." : "The render starts, and the YouTube package is drafted beside it."}` : `Not waiting for you: the pipeline is ${esc(stageText(d.stage) || "not started")}.`}</span></div>
+        <div class="go"><button class="btn primary" data-approve-act="${a}" ${ready && !started ? "" : "disabled"} ${inBar ? "hidden" : ""}>${started ? "Approved" : label}</button>
+          <span class="small muted">${started ? `Approved at ${esc(when)}: ${A ? "the storyboard is starting in the background" : "the render is starting (on the work Mac it builds the 4K screen and the bundle, a few minutes) and the YouTube package beside it"}. A notification comes when it's ready.`
+            : ready ? `${inBar ? `Then approve with “${label}” in the bar below. ` : ""}${A ? "The storyboard starts in the background." : "The render starts, and the YouTube package is drafted beside it."}` : `Not waiting for you: the pipeline is ${esc(stageText(d.stage) || "not started")}.`}</span></div>
         <div class="unsent hg-warn small" hidden></div>
         ${(d.pending_answers || []).length ? `<div class="hg-warn small">${pendingText(d.pending_answers.length)}: send ${d.pending_answers.length === 1 ? "it" : "them"} first (the note above the step), or approve without ${d.pending_answers.length === 1 ? "it" : "them"}.</div>` : ""}</div>`);
     } else if (a === "import") {
@@ -667,9 +672,12 @@ function bindTools(name, d, p, s, t, locked) {
   const base = `/api/videos/${encodeURIComponent(name)}`;
   app.querySelectorAll(".tools [data-act]").forEach(b => b.onclick = () => runAction(name, b.dataset.act, undefined, refreshAfter(t, b.dataset.act)));
   app.querySelectorAll("[data-approve-act]").forEach(b => b.onclick = async () => {
-    const box = b.closest("[data-approve-box]"), g = box.querySelector("[name=grade]:checked");
-    b.disabled = true;
-    if (!await runAction(name, b.dataset.approveAct, { grade: g ? g.value : undefined, note: box.querySelector("[name=note]").value.trim() }, () => route())) b.disabled = false;
+    const box = b.closest("[data-approve-box]"), g = box.querySelector("[name=grade]:checked"), act = b.dataset.approveAct;
+    if (b.disabled) return;
+    b.disabled = true; b.textContent = "Approving…";
+    if (await runAction(name, act, { grade: g ? g.value : undefined, note: box.querySelector("[name=note]").value.trim() }, () => route())) {
+      approving[`${name}/${act}`] = Date.now(); route();
+    } else route();
   });
   app.querySelector("[data-import]")?.addEventListener("click", ev => {
     const pth = ev.target.closest(".approve").querySelector("[name=path]").value.trim();
@@ -743,7 +751,7 @@ function barHtml(d, p, s, prev, next, go) {
     <div class="steprow">${prev ? `<a class="btn ghost" href="${vurl(name, prev[0].id, prev[1].id)}" title="${esc(prev[1].title)}">‹ Back</a>` : '<span class="btn ghost off">‹ Back</span>'}
       <nav class="steps-nav" id="steps-nav"><span class="ptitle">${esc(p.short || p.title)}</span>${steps}</nav>
       <button class="btn" id="drawer-toggle" title="Chat, runs and answered questions for this video">Chat</button>
-      ${go ? `<button class="btn primary" id="next" data-go="${go[0]}">${esc(go[1])} ›</button>`
+      ${go ? `<button class="btn primary" id="next" data-go="${go[0]}" ${go[0] === "started" ? "disabled" : ""}>${esc(go[1])}${go[0] === "started" ? "…" : " ›"}</button>`
         : next ? `<button class="btn primary" id="next" title="${esc(next[1].title)}">Next: ${esc(label)} ›</button>` : ""}</div></footer>`;
 }
 function bindBar(name, p, s, t, next, done) {
@@ -751,6 +759,8 @@ function bindBar(name, p, s, t, next, done) {
   if (sel) nav.scrollLeft = sel.offsetLeft - nav.clientWidth / 2 + sel.offsetWidth / 2;
   $("#next")?.addEventListener("click", async ev => {
     const go = ev.currentTarget.dataset.go;
+    if (go === "started") return;
+    if (go === "act") { ev.currentTarget.disabled = true; ev.currentTarget.textContent = "Approving…"; }
     if (go) return app.querySelector(go === "approve" ? "[data-approve]" : "[data-approve-act]")?.click();
     ev.currentTarget.disabled = true;
     if (!done && !t.approve && !(t.actions || []).some(a => a.startsWith("approve-")))

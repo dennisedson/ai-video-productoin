@@ -634,6 +634,10 @@ def action(name, act, args):
         return ["open", os.path.join(w, "raw")], "open raw/ in Finder"
     if act in ("start-cut", "start-cut-fast"):
         return yt_argv("start", name, *(["--fast"] if act.endswith("fast") else [])), "start the cut"
+    if act in ("approve-a", "approve-b"):              # a second click (or Next after Approve) must not start the stage twice
+        stage = (core.state(name) or {}).get("stage", "")
+        if stage != ("awaiting-A" if act == "approve-a" else "awaiting-B"):
+            raise ValueError("this isn't waiting for your approval: the pipeline is %s" % (stage or "not started"))
     if act == "approve-a":
         grade = re.sub(r"[^a-z]", "", (a.get("grade") or "blacks").lower()) or "blacks"
         append_approval(name, "A", "approve %s (grade: %s)%s" % (name, grade, (". " + a["note"]) if a.get("note") else ""))

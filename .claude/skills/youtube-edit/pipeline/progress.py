@@ -207,7 +207,9 @@ for p in sorted(glob.glob(os.path.join(ROOT, "videos", "*", "state.json"))):
         continue
     note = h.get("note", "")
     SUFFIX = youtube_note(W)
-    if stage == "rendering" and "home Mac" not in note:
+    if stage == "rendering" and "bundle" in note:
+        row(name, stage, None, "%s · %s so far" % (note, mins((NOW - since).total_seconds())))
+    elif stage == "rendering" and "home Mac" not in note:
         r = render_progress(W)
         row(name, stage, r[0] if r else None, r[1] if r else "starting · %s" % mins((NOW - since).total_seconds()))
     elif stage == "rendering":

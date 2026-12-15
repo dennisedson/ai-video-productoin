@@ -134,6 +134,8 @@ storyboard)
   notify "YouTube edit: $NAME" "Checkpoint B (storyboard + preview) is ready to review." "$ROOT/$W/REVIEW-B.html"
   ;;
 render)
+  # Say so at once: the 4K screen and the hand-off bundle take minutes, and an Approve that changed nothing got clicked twice.
+  state_set "$NAME" rendering "$([ "${RENDER_HOST_DIR:-}" = handoff ] && [ "$OPT" != --here ] && echo "making the hand-off bundle" || echo "starting")"
   # A scenes video (scenes-cut.json: HeyGen twin + demo footage) checks at 1080p; its screen is rebuilt at 4K before the render.
   if [ -f "$W/scenes-cut.json" ]; then
     run python3 "$PIPE/studio/scenes_cut.py" build "$NAME" --size 2160 --no-review
