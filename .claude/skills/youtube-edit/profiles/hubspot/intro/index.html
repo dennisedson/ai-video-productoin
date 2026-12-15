@@ -62,14 +62,18 @@
 <script src="vendor/gsap.min.js"></script>
 <script>
   // fit the title to its box: up to 300px, shrinking for longer titles (min 120px), bottom-aligned on the rule
+  // The mask shrinks with the line (its bottom stays at 785 px, on the rule), so the letters' yPercent +-110 still
+  // carries them fully in and out of it. Shrinking only the text inside the 400 px mask left a long title's letters
+  // stopping partway up on the way out.
   function fitTitle() {
-    const t = document.getElementById('title'), box = 1100, minFs = 120;
-    t.style.fontSize = '300px'; t.style.lineHeight = '400px'; t.style.marginTop = '0px';
+    const t = document.getElementById('title'), m = document.getElementById('title-m'), box = 1100, minFs = 120;
+    t.style.fontSize = '300px'; t.style.lineHeight = '400px'; m.style.top = '385px'; m.style.height = '400px';
     const w = t.scrollWidth;
     if (w <= box) return;
     const fs = Math.max(minFs, Math.floor(300 * box / w));
     const lh = Math.round(fs * 4 / 3);
-    t.style.fontSize = fs + 'px'; t.style.lineHeight = lh + 'px'; t.style.marginTop = (400 - lh) + 'px';
+    t.style.fontSize = fs + 'px'; t.style.lineHeight = lh + 'px';
+    m.style.top = (385 + 400 - lh) + 'px'; m.style.height = lh + 'px';
   }
   fitTitle();
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitTitle);
@@ -103,7 +107,11 @@
   // hold: slow drift
   tl.to('#title-m', { x: 10, duration: 1.8, ease: 'none' }, 0.6);
   // out
-  tl.to('#title span', { yPercent: -110, duration: 0.42, ease: 'power3.in', stagger: 0.025 }, 2.35);
+  // the last letter clears the mask by 2.95 s (the sting ends at 3.0): a long title gets a tighter stagger,
+  // eight letters or fewer keep 0.025 s
+  const nLetters = document.querySelectorAll('#title span').length;
+  tl.to('#title span', { yPercent: -110, duration: 0.42, ease: 'power3.in',
+                         stagger: Math.min(0.025, 0.18 / Math.max(1, nLetters - 1)) }, 2.35);
   tl.to('#eyebrow', { y: -70, duration: 0.38, ease: 'power3.in' }, 2.38);
   tl.to('#rule', { scaleX: 0, transformOrigin: '100% 50%', duration: 0.4, ease: 'power3.in' }, 2.38);
   window.__timelines = window.__timelines || {};
