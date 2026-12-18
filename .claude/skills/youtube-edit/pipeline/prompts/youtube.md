@@ -67,7 +67,9 @@ chapter titles and the captions are what they quote and link to. So:
   "t" is not needed. Mix them when it helps: one option with a frame, one with the headshot. why: one line on what
   the option is for. If no frame works
   (eyes shut in all of them, no camera), say so in for_dennis.
-- for_dennis: short, specific items he must check or supply.
+- for_dennis: short, specific items he must check or supply. YOUTUBE.md already sets YouTube's "Altered content" to
+  Yes when a HeyGen line is in the video, and lays out the playlist, audience, subtitles and links: don't repeat those
+  there. "altered_content": true or false overrides that only when you know better (a HeyGen test that was cut).
 Every claim about a product must match its docs or the video; when unsure, leave it out.
 
 Then run: python3 .claude/skills/youtube-edit/scripts/youtube-meta.py build --project {W}

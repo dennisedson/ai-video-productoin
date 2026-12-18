@@ -55,6 +55,28 @@ class ScenesCutTest(unittest.TestCase):
         self.assertEqual(uses["h37"][0], 2)
         self.assertNotIn("h1", uses)                      # an old test line: listed under "not in the video"
 
+    def test_a_silent_or_skipped_scene_is_left_out_of_the_cut(self):
+        import json
+        v = os.path.join(self.root, "videos", "v"); os.makedirs(os.path.join(v, "heygen"))
+        json.dump({"name": "v", "profile": "hubspot"}, open(os.path.join(v, "video.json"), "w"))
+        open(os.path.join(v, "SCRIPT.md"), "w").write("# Script: T\n\n## Hook\n> Hey y'all.\n\n→ demo: the end card\n\n## Sign-off\n> Bye bye.\n")
+        json.dump({"who": "avatar", "scenes": {"hook-read-1": {"heygen": {"line": "h1"}}, "sign-off-read-1": {"heygen": {"line": "h2"}}}},
+                  open(os.path.join(v, "scenes.json"), "w"))
+        lines = [{"id": "h1", "text": "Hey y'all.", "mode": "avatar", "status": "made", "file": "heygen/h1.mp4", "duration": 1.0},
+                 {"id": "h2", "text": "Bye bye.", "mode": "avatar", "status": "made", "file": "heygen/h2.mp4", "duration": 1.0}]
+        json.dump({"lines": lines}, open(os.path.join(v, "heygen", "lines.json"), "w"))
+        left = []
+        self.assertEqual([s["key"] for s in self.sc.board("v", left)], ["hook-read-1", "sign-off-read-1"])
+        self.assertEqual([(s["n"], why) for s, why in left], [(2, "nothing to say")])
+        json.dump({"scenes": {"sign-off-read-1": {"skip": True}}}, open(os.path.join(v, "scenes-cut.json"), "w"))
+        left = []
+        self.assertEqual([s["key"] for s in self.sc.board("v", left)], ["hook-read-1"])
+        self.assertEqual([why for s, why in left], ["nothing to say", "skipped in scenes-cut.json"])
+        lines[0]["status"] = "draft"
+        json.dump({"lines": lines}, open(os.path.join(v, "heygen", "lines.json"), "w"))
+        with self.assertRaises(SystemExit):
+            self.sc.board("v")
+
     def test_a_sentence_ends_on_its_punctuation(self):
         ws = [{"text": t, "start": i, "end": i + 1} for i, t in enumerate("One thing: ten at a time. Got questions? Bye.".split())]
         self.assertEqual(self.sc.sentences(ws), [(0, 6), (6, 8), (8, 9)])

@@ -1,6 +1,7 @@
 #!/bin/bash
 # stage.sh NAME cut|storyboard|render: one stage of the hands-off pipeline for videos/NAME.
 #   cut        mechanical prep (no AI), then headless Claude finishes Checkpoint A  -> awaiting-A, notification
+#              (a scenes video, no camera file: its lines transcribed, Claude writes scenes-cut.json, scenes_cut.py builds it)
 #   storyboard headless Claude builds Checkpoint B, a 1080p preview render and render.json -> awaiting-B, notification
 #   render     render-mac.sh (no AI) -> done, notification; on the home Mac when RENDER_HOST_DIR is set (asks first
 #              when the home Mac isn't mounted or ready: Check again / Render on this Mac / Later -> awaiting-host);
@@ -27,6 +28,7 @@ W="videos/$NAME"; cd "$ROOT" || exit 1
 mkdir -p "$W/pipeline"
 fail() { state_set "$NAME" failed "$STAGE: $1"; notify "YouTube edit: $NAME" "Stopped in $STAGE: $1" "$ROOT/$W/pipeline/stage.log"; exit 1; }
 run() { echo "== $(date '+%H:%M:%S') $*"; "$@" || fail "$(basename "$1") $2 failed (see pipeline/stage.log)"; }
+step() { echo "== $(date '+%H:%M:%S') $*"; "$@" 2>&1 | tee "$W/pipeline/step.out"; [ "${PIPESTATUS[0]}" -eq 0 ] || fail "$(tail -1 "$W/pipeline/step.out")"; }
 echo "==== $(date '+%Y-%m-%d %H:%M:%S') $STAGE"   # where this run starts in stage.log (progress.py reads it)
 pf="$(preflight)"; [ -z "$pf" ] || { echo "== preflight: $pf"; fail "setup: $pf"; }
 
@@ -63,7 +65,21 @@ need() { for f in "$@"; do [ -e "$W/$f" ] || fail "missing $f after the $STAGE s
 case "$STAGE" in
 cut)
   state_set "$NAME" cutting
-  FACE="$(ls "$W"/raw/talking-head.* 2>/dev/null | head -1)"; [ -n "$FACE" ] || fail "no raw/talking-head.*"
+  FACE="$(ls "$W"/raw/talking-head.* 2>/dev/null | head -1)"
+  if [ -z "$FACE" ] && [ "$(python3 "$PIPE/studio/scenes_cut.py" route "$NAME" 2>/dev/null)" = scenes ]; then
+    step python3 -u "$PIPE/studio/scenes_cut.py" ready "$NAME"
+    touch "$W/pipeline/scenes-cut.started"
+    step python3 -u "$PIPE/studio/scenes_cut.py" transcribe "$NAME"
+    claude_stage checkpoint-a-scenes.md
+    [ "$W/review/cut-review.mp4" -nt "$W/scenes-cut.json" ] && [ "$W/review/cut-review.mp4" -nt "$W/pipeline/scenes-cut.started" ] \
+      || step python3 -u "$PIPE/studio/scenes_cut.py" build "$NAME"
+    need scenes-cut.json PAPER-CUT.md layout.json public/input-video.mp4 public/screen.mp4 review/cut-review.mp4
+    python3 "$PIPE/review-page.py" "$ROOT/$W" A
+    state_set "$NAME" awaiting-A "the scenes cut"
+    notify "YouTube edit: $NAME" "Checkpoint A (the cut) is ready to review." "http://127.0.0.1:${STUDIO_PORT:-4040}/#/v/$NAME/cut/watch"
+    exit 0
+  fi
+  [ -n "$FACE" ] || fail "no raw/talking-head.*"
   SCREEN="$(ls "$W"/raw/screenshare-vfr.* 2>/dev/null | head -1)"
   if [ -n "$SCREEN" ]; then
     run ffmpeg -y -v error -i "$SCREEN" -vf fps=30 -an -c:v libx264 -preset veryfast -crf 16 -g 30 -keyint_min 30 -pix_fmt yuv420p \

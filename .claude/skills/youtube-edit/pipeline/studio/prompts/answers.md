@@ -13,6 +13,16 @@ HeyGen (the {profile} profile): an answer that picks an option with a credit fig
 line (yt heygen say, or scenes.py heygen-quote on a scenes video) and make it with --yes only when the new quote is no
 more than that figure; otherwise ask again with yt ask and the new figure. Never make a line he didn't say yes to.
 
+Screen recording (a question from "Record with Claude"): "Done, carry on recording" means he clicked or signed in
+where you asked, so carry on with every scene still to record, by .claude/skills/youtube-edit/pipeline/studio/prompts/record-screens.md
+(read it; it is the run you continue, demo Chrome and all). "Skip this scene" sets that scene back to him
+(scenes.py set {name} KEY --screen me) and you carry on with the rest; "Stop recording" leaves everything as it is.
+
+A failed run (a question from "studio" that starts with the run's name and "failed:"): "Try it again" means read
+that run's record and log (videos/{name}/studio/jobs/<its id>.json and .log), fix what made it fail when you can, and
+do its work again: an action by its argv, a Claude run by its prompt. When it can't work yet, ask with yt ask why not
+and what he can do.
+
 An answer like "I'll explain later" asks for nothing yet: leave it. When an answer is unclear, or needs a decision he
 hasn't made, ask with yt ask (one question each) instead of guessing at a big change. Don't start or approve a
 pipeline stage: if the work needs one rerun (a storyboard after the cut changed), say so in your reply.

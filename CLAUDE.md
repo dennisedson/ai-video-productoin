@@ -123,6 +123,12 @@ those commands): read it for what earlier videos covered; after it changes, comm
 video is finished ("move agentcli to Drive"), `bash .claude/skills/youtube-edit/pipeline/yt drive <name>` copies the
 video, thumbnails, captions and YOUTUBE.md to the team's Drive folder by year, month and series (the profile's
 youtube.json "drive"; `--dry-run` first when a video of another size is already there, and ask which one belongs).
+Once it's published (`yt published`; the upload needs the video and thumbnails here, `--force` before),
+`yt archive <name> --yes` moves the rest of the project: everything but the finished video goes into
+`<name>-project.zip` beside it (read back in full before anything is deleted), and the media here is deleted, keeping
+the documents and studio records (about a megabyte) so Results, `yt published` and `yt cost` still work
+(`--dry-run` shows it first; `--restore` unpacks it again, never over a kept file; the studio's Publish › Drive step
+does the same). A stage won't run on an archived video until it's restored.
 
 ## Machines
 

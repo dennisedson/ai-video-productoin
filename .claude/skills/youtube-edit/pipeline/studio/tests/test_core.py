@@ -49,6 +49,33 @@ class CoreTest(unittest.TestCase):
         self.assertEqual(d({"phase": "script"}, None), "script")
         self.assertEqual(d({}, {"stage": "youtube-ready"}), "packaging")
 
+    def test_the_stage_follows_the_work_not_a_label(self):
+        d = self.core.derive_phase
+        self.assertEqual(d({"phase": "cut"}, None), "recording")
+        self.assertEqual(d({"phase": "render"}, None), "recording")
+        self.assertEqual(d({"phase": "storyboard"}, {"stage": "awaiting-A"}), "cut")
+        self.assertEqual(d({"phase": "recording"}, {"stage": "awaiting-music"}), "render")
+        self.assertEqual(d({"phase": "packaging"}, {"stage": "awaiting-import"}), "packaging")
+        first = {"stage": "failed", "history": [{"stage": "cutting", "note": ""}, {"stage": "failed", "note": "cut: no raw/talking-head.*"}]}
+        self.assertEqual((d({"phase": "recording"}, first), self.core.cut_failure(first)), ("recording", "cut: no raw/talking-head.*"))
+        setup = {"stage": "failed", "history": [{"stage": "failed", "note": "cut: setup: ffmpeg has no drawtext"}]}
+        self.assertEqual(d({}, setup), "recording")
+        rerun = {"stage": "failed", "history": [{"stage": "awaiting-A"}, {"stage": "cutting"}, {"stage": "failed", "note": "cut: Claude stopped"}]}
+        self.assertEqual((d({"phase": "recording"}, rerun), self.core.cut_failure(rerun)), ("cut", ""))
+        board = {"stage": "failed", "history": [{"stage": "awaiting-A"}, {"stage": "storyboarding"}, {"stage": "failed", "note": "storyboard: x"}]}
+        self.assertEqual(d({"phase": "recording"}, board), "storyboard")
+        self.assertEqual([self.core.can_move(p) for p in ("ideation", "recording", "cut", "render", "packaging", "publish", "results")],
+                         ["", "", "", "packaging", "publish", "results", ""])
+
+    def test_a_stage_that_starts_again_starts_unwatched(self):
+        self.core.scaffold("m", "problem")
+        v = self.core.load_video("m")
+        v["phases"] = {"recording": {"done": ["scenes"]}, "cut": {"done": ["heygen", "watch"]}, "storyboard": {"done": ["watch"]}}
+        self.core.save_video("m", v)
+        self.core.fresh_marks("m", self.core.PIPELINE_PHASES)
+        p = self.core.load_video("m")["phases"]
+        self.assertEqual((p["recording"]["done"], p["cut"]["done"], p["storyboard"]["done"]), (["scenes"], [], []))
+
     def test_existing_pipeline_video_without_video_json(self):
         w = os.path.join(self.root, "videos", "old")
         os.makedirs(w)
@@ -105,7 +132,7 @@ class CoreTest(unittest.TestCase):
         self.assertFalse(self.core.untouched("u", "research.md"))
 
     def test_steps_name_their_tools(self):
-        panels = {"materials", "split", "raw", "length", "heygen", "thumbs", "scenes", "storyboard", "make", "cost"}
+        panels = {"materials", "split", "raw", "length", "heygen", "thumbs", "scenes", "storyboard", "make", "start", "cost"}
         for p in self.core.PHASES:
             ids = [s["id"] for s in p["steps"]]
             self.assertEqual(len(ids), len(set(ids)), p["id"])

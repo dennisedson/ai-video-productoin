@@ -287,7 +287,8 @@ size settles and moves the files to `videos/<name>/raw/`; `stage.sh` then runs e
 (queued, cutting, awaiting-A, storyboarding, awaiting-B, [awaiting-host,] rendering, done or failed):
 - **cut:** the mechanical prep with no AI (30 fps screen, Parakeet, auto-editor, paper cut, camera check, screen
   activity and windows), then one unattended `claude -p` run (`prompts/checkpoint-a.md`, `--permission-mode auto
-  --permission-prompts none`, a `--max-budget-usd` cap) for the judgment calls and the review MP4;
+  --permission-prompts none`, a `--max-budget-usd` cap) for the judgment calls and the review MP4 (a studio scenes
+  video, no camera file: `prompts/checkpoint-a-scenes.md`, see "Scenes route");
 - **storyboard:** one `claude -p` run (`prompts/checkpoint-b.md`): the flat cut with the chosen grade (1080p), the
   storyboard, the sheet, **a 1080p draft preview of the whole video** and, when a choice is close, **6 to 10 s variant
   clips** of each option, then `render.json` with `face_raw` and `grade`;
@@ -339,7 +340,10 @@ storyboard, or an inbox video's notes.txt; `--confirm-profile`, `yt shorten <nam
 long link in `youtube/links.tsv`, skips noted in `youtube/bitly-skipped.txt` and YOUTUBE.md), checks YouTube's rules and writes `youtube/YOUTUBE.md` and the
 video's entry in `catalog/VIDEOS.md`. Thumbnails: `scripts/thumbnail.py frames` (before the draft) writes `youtube/frames.jpg`, camera frames stamped with their flat-cut time; the draft's `thumbnail.options` ({headline with `|` line breaks, key, eyebrow, t}) go through `thumbnail.py render`: the frame from the raw camera via `cut-map.json` with the grade (a metadata-only video: its own file), `hyperframes remove-background` on the still cropped to the person (photo fallback), `profiles/<profile>/thumbnail/index.html` filled and staged, `hyperframes snapshot --zoom 0,0,1920,1080 --zoom-scale 2` for a 3840x2160 still (a 4K render is the fallback), `thumbnail-N.jpg` + `-mobile.jpg` (<2 MB) + `thumbnails.jpg` + `thumbnails.json`; An option's `face` (or the profile's `thumbnail/config.json` `face`) swaps the frame for a headshot: the video's folder, then `shared/img/headshots/` (git-ignored); a PNG already cut out is used as is. `yt thumb NAME [N|frames]` reruns. A profile without a `thumbnail/` template gets none. The template is the brand: change colours, fonts or layout there, never per video. Links come from the profile's `LINKS.md` (and `youtube.json`) or are opened and
 verified. `yt youtube <name>` rebuilds, `yt published <name> <url>` records the link, `yt import` checks the times
-against the rendered file. A finished video that needs only the metadata goes in `videos/_youtube-inbox/`
+against the rendered file. When the work is done: `yt drive <name>` (the deliverables to the team Drive), then
+`yt archive <name> --yes` (`pipeline/archive.py`: everything else as `<name>-project.zip` beside the finished video,
+written under a temporary name and read back in full, every CRC and size, before the media here is deleted; text
+files under 5 MB stay, `video.json` "archived" points at the zip; `--dry-run`, `--restore`). A finished video that needs only the metadata goes in `videos/_youtube-inbox/`
 (`pipeline/youtube-inbox.sh`, run by the inbox agent): moved to `videos/<name>/<name>.<ext>` with
 `youtube/source.json` (`"kind": "metadata-only"`), then the `youtube-only` stage: transcribe the finished file (already
 the published clock), prep, the same Claude run, build -> `youtube-ready`. Unattended runs never render 4K, never change the skill, and write only inside their
@@ -1328,6 +1332,14 @@ scenes_cut.py build NAME        # scenes-cut.json -> the twin (input-video.mp4) 
   "Seegerist" and "right tools").
 - **Read every line's sentences before building:** a bracketed note in a script line gets spoken by HeyGen (h27 said
   "Only if the blog post is live by upload"); drop it or remake the line.
+- **The studio starts it** (Recording › Start the cut, once `scenes_cut.py ready` finds nothing left: every line made
+  and current, no scene set to Me or Voice, which this builder can't cut yet). `yt start NAME` runs the cut stage, and
+  stage.sh takes this route when there's no camera file and the scene board is a scenes video: it transcribes the
+  lines, runs a headless Claude with `pipeline/prompts/checkpoint-a-scenes.md` (scenes-cut.json by these rules, then
+  `build`), builds again if the spec changed after Claude's last build, writes REVIEW-A.html and lands at awaiting-A
+  with a notification that opens Cut › Watch. A scene with nothing to say is left out of the cut (PAPER-CUT.md says
+  so). A cut that stops before Checkpoint A leaves the video in Recording, where Start the cut shows why. Rerun the cut
+  stage takes the same route and starts from the scenes-cut.json Dennis reviewed.
 - Checkpoint A notes change scenes-cut.json; rebuild with `build` (2 to 3 minutes on the work Mac) and the review page.
   Checkpoint B starts from layout.json (prompts/checkpoint-b.md); the render stage rebuilds the screen at 4K
   (`build --size 2160 --no-review`) before the render. The twin stays 1080p (HeyGen's size).

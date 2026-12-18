@@ -32,10 +32,12 @@ preflight() {
     || echo "ffmpeg ($(command -v ffmpeg || echo 'not found')) has no drawtext: brew install ffmpeg-full && brew unlink ffmpeg; brew link --force ffmpeg-full;"
 }
 
-# notify TITLE MESSAGE [FILE TO OPEN ON CLICK]; terminal-notifier makes the click open the file, osascript cannot
+# notify TITLE MESSAGE [FILE OR http URL TO OPEN ON CLICK]; terminal-notifier makes the click open it, osascript cannot
 notify() {
+  local open="${3:-}"
+  case "$open" in ""|http://*|https://*|file://*) ;; *) open="file://$open" ;; esac
   if command -v terminal-notifier >/dev/null 2>&1; then
-    terminal-notifier -title "$1" -message "$2" ${3:+-open "file://$3"} -group "youtube-edit" -sound default >/dev/null 2>&1 && return
+    terminal-notifier -title "$1" -message "$2" ${open:+-open "$open"} -group "youtube-edit" -sound default >/dev/null 2>&1 && return
   fi
   if command -v osascript >/dev/null 2>&1; then
     osascript -e "display notification \"${2//\"/\'}\" with title \"${1//\"/\'}\" sound name \"default\"" >/dev/null 2>&1 && return

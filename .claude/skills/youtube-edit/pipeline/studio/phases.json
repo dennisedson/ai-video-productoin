@@ -360,7 +360,7 @@
      "id": "scenes",
      "title": "Plan the scenes",
      "short": "Scenes",
-     "instructions": "Every scene from the script, in order. Pick who says each one (you, your avatar or your voice), and add the screens or clips that go with it, each with a note on what you want from it. Or use one full demo video, and Claude matches it to the scenes.",
+     "instructions": "Every scene from the script, in order. Pick who says each one (you, your avatar or your voice), and who records its screens: you, or Claude in its own Chrome window (Record with Claude; sign-ins and Allow clicks stay yours). Add the screens or clips you have to a scene, each with a note on what you want from it; Claude follows those notes too. Or use one full demo video, and Claude matches it to the scenes.",
      "first": {
       "form": "plan-scenes"
      },
@@ -370,10 +370,10 @@
     },
     {
      "id": "storyboard",
-     "title": "Check the storyboard",
-     "short": "Storyboard",
+     "title": "Check the footage",
+     "short": "Footage",
      "route": "scenes",
-     "instructions": "Claude matches the footage to each scene and shows frames from it. Approve it, or ask for changes below.",
+     "instructions": "Claude matches the footage to each scene and shows frames from it, so you see what every scene will show before anything is made. Approve it, or ask for changes below. (The storyboard with the overlays comes later, at Checkpoint B.)",
      "first": {
       "form": "match-scenes"
      },
@@ -429,9 +429,10 @@
      "title": "Make the scenes and watch them",
      "short": "Make it",
      "route": "scenes",
-     "instructions": "HeyGen makes each avatar and voice scene from what it says on the scene board. The quotes come first and cost nothing; nothing is spent until you say yes to the total, or to one scene. When the scenes are made, the preview puts itself together here: your avatar for the reads, the footage and placeholders under its voice for the demos.",
+     "instructions": "HeyGen makes each avatar and voice scene from what it says on the scene board. The quotes come first and cost nothing; nothing is spent until you say yes to the total, or to one scene. When the scenes are made, the preview puts itself together here: your avatar for the reads, the footage and placeholders under its voice for the demos. Then start the cut on the next step.",
      "first": {
-      "action": "scenes-quote"
+      "action": "scenes-quote",
+      "quiet": true
      },
      "panels": [
       "make"
@@ -441,10 +442,9 @@
      "id": "start",
      "title": "Start the cut",
      "short": "Start the cut",
-     "route": "record",
-     "instructions": "When the files are in, start the cut. A notification and this page tell you when Checkpoint A is ready.",
+     "instructions": "When everything's in (the camera and screen files in raw/, or every scene made on Make it), start the cut. For a scenes video Claude plans what's on screen under each line and builds the cut from your takes. The video moves on to Cut, and a notification tells you when Checkpoint A is ready to watch.",
      "panels": [
-      "raw"
+      "start"
      ],
      "actions": [
       "start-cut",
@@ -464,7 +464,7 @@
      "id": "plan-scenes",
      "label": "Plan the scenes",
      "fields": [],
-     "prompt": "Plan this video's scenes. `python3 .claude/skills/youtube-edit/pipeline/studio/scenes.py show <name>` lists them: one per read-aloud group and demo beat in SCRIPT.md, with who says each (me, avatar or voice) and any files Dennis added. For a scene with no \"need\", write what it needs on screen, in a few words, with `python3 .claude/skills/youtube-edit/pipeline/studio/scenes.py set <name> KEY --need \"...\"`. For a demo scene that his avatar or his voice narrates (who is avatar or voice) and that has no \"says\" yet, write what it says over the footage, in Dennis's voice (VOICE.md): the way he'd ad-lib the beat, from its notes and the materials, about 2.5 words a second for the beat's (~Ns) time, with `python3 .claude/skills/youtube-edit/pipeline/studio/scenes.py set <name> KEY --says \"...\"`. Where a file in materials/ other than the full demo video fits a scene, attach it with `python3 .claude/skills/youtube-edit/pipeline/studio/scenes.py attach <name> KEY materials/FILE --note \"what to use from it\"` (add --from and --to in seconds when you can tell from the file). Don't change who says a scene, and don't touch anything Dennis added or wrote. Reply with the scenes that still have no footage."
+     "prompt": "Plan this video's scenes. `python3 .claude/skills/youtube-edit/pipeline/studio/scenes.py show <name>` lists them: one per read-aloud group and demo beat in SCRIPT.md, with who says each (me, avatar or voice) and any files Dennis added. For a scene with no \"need\", write what it needs on screen, in a few words, with `python3 .claude/skills/youtube-edit/pipeline/studio/scenes.py set <name> KEY --need \"...\"`. For a demo scene that his avatar or his voice narrates (who is avatar or voice) and that has no \"says\" yet, write what it says over the footage, in Dennis's voice (VOICE.md): the way he'd ad-lib the beat, from its notes and the materials, about 2.5 words a second for the beat's (~Ns) time, with `python3 .claude/skills/youtube-edit/pipeline/studio/scenes.py set <name> KEY --says \"...\"`. Where a file in materials/ other than the full demo video fits a scene, attach it with `python3 .claude/skills/youtube-edit/pipeline/studio/scenes.py attach <name> KEY materials/FILE --note \"what to use from it\"` (add --from and --to in seconds when you can tell from the file). Don't change who says a scene or who records its screens, and don't touch anything Dennis added or wrote. Reply with the scenes that still have no footage."
     },
     {
      "id": "match-scenes",
@@ -519,7 +519,7 @@
      "id": "notes",
      "title": "Approve the cut",
      "short": "Approve",
-     "instructions": "Pick the camera grade and approve: the storyboard starts. Or rerun the cut stage from the start.",
+     "instructions": "Approve (with the camera grade, for a camera video): the storyboard starts. Or rerun the cut stage from the start.",
      "actions": [
       "approve-a",
       "rerun-cut"
@@ -814,14 +814,18 @@
      "id": "drive",
      "title": "Archive to Drive",
      "short": "Drive",
-     "instructions": "Copy the video and its files to the team Drive.",
+     "instructions": "Copy the video and its files to the team Drive, then archive the project: everything but the finished video goes into <name>-project.zip beside it, read back to check it, and the media here is deleted. The documents and studio records stay, so Results still works; Bring it back unpacks the zip again.",
      "actions": [
-      "drive"
+      "drive",
+      "archive",
+      "unarchive"
      ]
     }
    ],
    "actions": [
-    "drive"
+    "drive",
+    "archive",
+    "unarchive"
    ],
    "forms": [
     {
@@ -914,7 +918,7 @@
      "id": "metrics",
      "label": "Pull the metrics",
      "fields": [],
-     "prompt": "Pull this video's YouTube metrics (the link is in catalog/VIDEOS.md) with the Supermetrics or YouTube connector if one is available: views, impressions click-through rate, average view duration, retention, traffic sources; and the hsdev.fyi link clicks from Bitly for this video's links (youtube/links.tsv). Write them to results.md with the date. If no connector works, say so and leave results.md for Dennis to fill."
+     "prompt": "Pull this video's numbers with `bash .claude/skills/youtube-edit/pipeline/yt analytics pull <name>` (YouTube Analytics once Dennis has signed in on the studio's Analytics page, Bitly link clicks always), then read videos/_analytics/<name>.json: views, watch time, average view duration and percentage, retention (where it drops, against similar videos), traffic sources, subscribers, impressions and CTR (the API, or what he typed under manual), and the hsdev.fyi clicks by link and placement. Write them to results.md with the date and what they suggest for the next script. Where a number is missing (not signed in yet, or not in the API), say so and leave a line for him to fill from YouTube Studio. The studio's Analytics page (#/a/v/<name>) shows the same numbers."
     },
     {
      "id": "voice-learn",

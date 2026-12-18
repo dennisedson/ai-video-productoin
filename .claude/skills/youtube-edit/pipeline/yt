@@ -5,6 +5,8 @@
 #   hand-off (work Mac): yt bundle NAME [DIR] | yt import NAME VIDEO [CHAPTERS]     home Mac: yt clean-renders
 #   studio: yt new [NAME] | yt app [NAME] | yt ask NAME "q" [--options "a|b"] | yt start NAME [--fast]
 #   YouTube: yt run NAME youtube (draft, beside the render) | yt youtube NAME (rebuild) | yt thumb NAME [N|frames] | yt music NAME [samples|N|none] | yt shorten NAME (Bitly) | yt published NAME URL | yt drive NAME
+#   numbers: yt analytics status | client FILE.json | pull [NAME] | campaign "Title" NAME...  (the studio's Analytics page)
+#   done: yt archive NAME --dry-run | --yes | --restore (the rest of the project as NAME-project.zip beside the video in Drive)
 s="$0"   # follow the ~/.local/bin/yt link (install.sh) back to this folder, where lib.sh is
 while [ -L "$s" ]; do t="$(readlink "$s")"; case "$t" in /*) s="$t" ;; *) s="$(dirname "$s")/$t" ;; esac; done
 . "$(cd "$(dirname "$s")" && pwd)/lib.sh"
@@ -17,6 +19,8 @@ case "${1:-status}" in
     [ -n "${2:-}" ] && [ -n "${3:-}" ] || { echo "yt run NAME cut|storyboard|render [--here|--fast]"; exit 2; }
     # One run of a stage per video at a time: two approvals 13 s apart once started two renders whose 4K builds collided.
     if pgrep -f "stage\.sh $2 $3( |\$)" >/dev/null 2>&1; then echo "the $3 stage is already running for $2 (yt log $2)"; exit 1; fi
+    if python3 -c 'import json,sys; sys.exit(0 if (json.load(open(sys.argv[1])) or {}).get("archived") else 1)' "$ROOT/videos/$2/video.json" 2>/dev/null; then
+      echo "$2 is archived to Drive (its media isn't here): yt archive $2 --restore brings it back"; exit 1; fi
     mkdir -p "$ROOT/videos/$2/pipeline"
     detach nohup bash "$PIPE/stage.sh" "$2" "$3" "${4:-}" >> "$ROOT/videos/$2/pipeline/stage.log" 2>&1 &
     echo "started $3 for $2${4:+ ($4)} (log: videos/$2/pipeline/stage.log)" ;;
@@ -66,19 +70,24 @@ case "${1:-status}" in
     [ -n "${2:-}" ] && [ -n "${3:-}" ] || { echo 'yt ask NAME "question" [--options "a|b"]'; exit 2; }
     python3 "$PIPE/studio/core.py" ask "$2" "$3" "${@:4}"
     notify "YouTube edit: $2" "A question for you in the studio: $3" "http://127.0.0.1:${STUDIO_PORT:-4040}/#/v/$2" ;;
+  analytics)   # YouTube and Bitly numbers for every published video (the studio's Analytics page): status | client FILE | pull [NAME] | campaign "Title" NAME...
+    python3 "$PIPE/studio/analytics.py" "${@:2}" ;;
   cost)   # what a video has spent: HeyGen credits per clip, Claude's estimate per run (yt cost NAME [--json])
     [ -n "${2:-}" ] || { echo 'yt cost NAME [--json]'; exit 2; }
     python3 "$PIPE/studio/costs.py" show "$2" "${@:3}" ;;
   start)   # a scaffolded video's recordings are in raw/: name them and start the cut (yt start NAME [--fast])
     [ -n "${2:-}" ] || { echo "yt start NAME [--fast]"; exit 2; }
     python3 "$PIPE/studio/start_cut.py" "$2" || exit 1
-    state_set "$2" queued "recordings in raw/ (studio)"
+    state_set "$2" queued "$(python3 "$PIPE/studio/scenes_cut.py" route "$2" 2>/dev/null | grep -qx scenes && echo "every scene made (studio)" || echo "recordings in raw/ (studio)")"
     mkdir -p "$ROOT/videos/$2/pipeline"
     detach nohup bash "$PIPE/stage.sh" "$2" cut "${3:-}" >> "$ROOT/videos/$2/pipeline/stage.log" 2>&1 &
     echo "started the cut for $2${3:+ ($3)}" ;;
   drive)   # the finished video, thumbnails, captions and YOUTUBE.md to the team's Drive folder (year/month/series)
     [ -n "${2:-}" ] || { echo "yt drive NAME [--dry-run] [--month YYYY-MM] [--no-video]"; exit 2; }
     DRIVE_ROOT="${DRIVE_ROOT:-}" python3 "$PIPE/drive.py" "$ROOT/videos/$2" "${@:3}" ;;
+  archive)   # the rest of the project as NAME-project.zip beside the finished video in Drive, then the media here deleted
+    [ -n "${2:-}" ] || { echo "yt archive NAME --dry-run | --yes | --restore"; exit 2; }
+    DRIVE_ROOT="${DRIVE_ROOT:-}" python3 "$PIPE/archive.py" "$ROOT/videos/$2" "${@:3}" ;;
   youtube)   # rebuild youtube/YOUTUBE.md from metadata.json + the Bitly links in links.tsv (no AI)
     [ -n "${2:-}" ] || { echo "yt youtube NAME"; exit 2; }
     python3 "$SK/scripts/youtube-meta.py" build --project "$ROOT/videos/$2" ;;
@@ -129,8 +138,8 @@ case "${1:-status}" in
     python3 "$SK/scripts/youtube-meta.py" published --project "$ROOT/videos/$2" --url "$3" "${@:4}" ;;
   heygen)
     case "${2:-}" in
-      check|list|use|say|mirror|make|place|unplace|drop|lines) python3 "$SK/scripts/heygen.py" "${@:2}" ;;
-      *) echo "yt heygen check | list NAME | use NAME --mode avatar|voice|off [--avatar A] [--voice V] [--engine E] | say NAME \"TEXT\" [--at S] [--replace A-B] | mirror NAME RECORDING --text \"WORDS\" [--voice V] | make NAME LINE --yes | place NAME LINE --at S [--replace A-B] | unplace NAME LINE | drop NAME LINE | lines NAME"; exit 2 ;;
+      check|list|use|say|mirror|make|listen|place|unplace|drop|lines) python3 "$SK/scripts/heygen.py" "${@:2}" ;;
+      *) echo "yt heygen check | list NAME | use NAME --mode avatar|voice|off [--avatar A] [--voice V] [--engine E] | say NAME \"TEXT\" [--at S] [--replace A-B] | mirror NAME RECORDING --text \"WORDS\" [--voice V] | make NAME LINE --yes | listen NAME LINE (free voice take) | place NAME LINE --at S [--replace A-B] | unplace NAME LINE | drop NAME LINE | lines NAME"; exit 2 ;;
     esac ;;
   log) tail -n "${3:-40}" "$ROOT/videos/$2/pipeline/stage.log" ;;
   open) for f in REVIEW-B.html REVIEW-A.html; do [ -f "$ROOT/videos/$2/$f" ] && { open "$ROOT/videos/$2/$f"; exit 0; }; done; echo "no review page yet" ;;

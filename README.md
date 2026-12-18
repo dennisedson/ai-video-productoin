@@ -32,8 +32,11 @@ yt start agents-3          # recordings are in raw/: start the cut (the studio's
   packaging, publish, results) and what it waits on.
 - **A video's page:** one step at a time. Each step has its instructions and, right under them, what it needs: its
   documents in an editor with a preview, its requests to Claude, its buttons, and a free-form request. The bar at the
-  bottom shows the stages and the steps of the stage you're in; Next marks the step done and moves on, and on an
-  approve step it approves. Open questions show at the top of every step; once you've answered all of a finished
+  bottom shows the stages and the steps of the stage you're in; Next marks the step done and moves on, on an
+  approve step it approves, and on Start the cut it starts the cut (or says what's left). The video's stage follows
+  the work: approving the brief or the script, the cut starting, approving A or B, the render coming back; between
+  Packaging, Publish and Results, where nothing else marks the move, Next takes the video along. Looking at a later
+  stage says what moves the video there. Open questions show at the top of every step; once you've answered all of a finished
   run's questions, the answers go to a new Claude run that acts on them (otherwise "Send them to Claude now"). The chat
   with Claude for that video only, its runs and the answered questions open in a drawer from the bar. Each step's
   tools are listed in `phases.json`.
@@ -46,12 +49,13 @@ yt start agents-3          # recordings are in raw/: start the cut (the studio's
   Claude first.
 - **Recording, scene by scene:** "Plan the scenes" has one card per read and demo beat in the script: who says it
   (you, your avatar or your voice), and the screens or clips for it, each with a note on what you want from it; or
-  one full demo video that Claude matches to the scenes. "Check the storyboard" shows frames from the footage with the
+  one full demo video that Claude matches to the scenes. "Check the footage" shows frames from the footage with the
   words under them, to approve. Choosing your avatar, your voice or files moves the video to that route; recording
   yourself keeps the camera-and-screen steps. "Make the scenes and watch them" quotes each avatar or voice scene with
-  HeyGen (free), makes them only on your yes to the total or to one scene, and puts a rough preview together. The cut
-  is then built from the board (`scenes_cut.py`, Checkpoint A) in the headless tutorial look: your twin full frame for
-  the reads, its card beside the screen for asides, the screen full frame while demoing.
+  HeyGen (free), makes them only on your yes to the total or to one scene, and puts a rough preview together. "Start
+  the cut" then builds the cut from the board in the background (`scenes_cut.py` and a Claude run that plans each
+  beat, Checkpoint A) in the headless tutorial look: your twin full frame for the reads, its card beside the screen for
+  asides, the screen full frame while demoing.
 - **Reviews (Checkpoint A, Checkpoint B, packaging):** the review is the step itself: just type while you watch and
   the note pins that moment (the frame is kept; Enter saves it and plays on), drag on the frame to box what you mean,
   drag a still onto a note; "Send notes" hands them to Claude. Approving is the next step, with the camera grade
@@ -261,9 +265,12 @@ as they are.
 Approving Checkpoint B also starts `yt run <name> youtube` beside the render (a notification when it's ready; `yt
 status` shows "YouTube: ready"). It writes `videos/<name>/youtube/`:
 
-- `YOUTUBE.md`: three title options, the description (search-first opening, CTA links, "In this video" questions,
-  chapters, key terms, hashtags), cards with timestamps, the end screen, tags, the pinned comment, and what to check.
-  Times are on the published video's clock (the intro sting and end card accounted for).
+- `YOUTUBE.md`: everything to paste, in the order YouTube Studio's upload screens ask for it, each piece in its own
+  box with a Copy button in the studio: three title options, the description (search-first opening, CTA links with
+  the short links already in, "In this video" questions, chapters, key terms, hashtags), the thumbnail files, the
+  playlist, the audience, "Altered content" (Yes when a HeyGen line is in the video), tags, the captions file, the end
+  screen, the cards (the video link and teaser to paste), the pinned comment; a checklist on top, and at the end where
+  each short link goes. Times are on the published video's clock (the intro sting and end card accounted for).
 - `thumbnail-N.jpg`: two or three thumbnail options in the profile's brand (3840x2160; `-mobile.jpg` is a 1280x720
   copy under the YouTube app's 2 MB limit), side by side in `thumbnails.jpg`. The draft picks the words (2 to 5, one
   key word in the accent colour) and a camera frame from `frames.jpg`; `scripts/thumbnail.py` takes that frame from
@@ -316,6 +323,20 @@ after a `git pull`, run `install.sh` once with your usual flags so the agent als
 When the video is live: `yt published <name> <url>`. The catalog, `catalog/VIDEOS.md`, keeps one entry per video
 (summary, topics, questions it answers, chapters, links, URL); the next videos' metadata uses it for cards and
 related links. Commit and push it when it changes; a copy lives in the Claude project.
+
+When the work is done, move it to the team Drive (the studio's Publish › Drive step does both):
+
+```bash
+yt drive agents-3              # the finished video, thumbnails, captions and YOUTUBE.md, by year, month and series
+yt archive agents-3 --dry-run  # what goes where, and what stays
+yt archive agents-3 --yes      # everything else as agents-3-project.zip beside the video; checked, then deleted here
+yt archive agents-3 --restore  # the zip unpacked again (never over a file kept here)
+```
+
+The archive waits until `yt published` has recorded the upload (the upload needs the video and thumbnails here;
+`--force` archives sooner). The finished video stays outside the zip, so it downloads on its own. Only the documents and studio records stay on
+the Mac (about a megabyte), so Results, `yt published` and `yt cost` keep working; a stage won't run on an archived
+video until it's restored.
 
 ## Music and sound
 - Sound effects inside the edit: `shared/sfx` (the free HyperFrames library), on both Macs.

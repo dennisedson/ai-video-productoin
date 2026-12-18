@@ -97,14 +97,35 @@ def state(name):
 
 _STAGE_PHASE = {"queued": "cut", "cutting": "cut", "awaiting-A": "cut", "storyboarding": "storyboard",
                 "awaiting-B": "storyboard", "rendering": "render", "awaiting-import": "render", "awaiting-host": "render",
-                "done": "packaging", "youtube-ready": "packaging", "youtube": "packaging"}
+                "awaiting-music": "render", "done": "packaging", "youtube-ready": "packaging", "youtube": "packaging"}
+PIPELINE_PHASES = ("cut", "storyboard", "render")
+MOVABLE = ("packaging", "publish", "results")
+
+
+def cut_failure(st):
+    st = st or {}
+    if st.get("stage") != "failed":
+        return ""
+    hist = st.get("history") or []
+    if any(h.get("stage") == "awaiting-A" for h in hist):
+        return ""
+    note = next((h.get("note") or "" for h in reversed(hist) if h.get("stage") == "failed"), "")
+    before = [h.get("stage") for h in hist if h.get("stage") != "failed"]
+    if note.startswith("cut:") or before[-1:] == ["cutting"]:
+        return note or "the cut stopped"
+    return ""
 
 
 def derive_phase(video, st):
     """The phase to show: the pipeline's stage for the cut-to-render phases, video.json for the rest, whichever is later."""
     mine = video.get("phase") or ("packaging" if video.get("origin") == "finished" else "")
+    if mine in PIPELINE_PHASES:
+        mine = "recording"
     stage = (st or {}).get("stage", "")
-    if stage == "failed":                                  # a failed stage stays in the phase that failed
+    if stage == "failed" and cut_failure(st):
+        stage = ""
+        mine = max([p for p in (mine, "recording") if p in PHASE_IDS], key=PHASE_IDS.index)
+    elif stage == "failed":                                # a failed stage stays in the phase that failed
         hist = [h.get("stage") for h in (st or {}).get("history", []) if h.get("stage") != "failed"]
         stage = hist[-1] if hist else ""
     piped = _STAGE_PHASE.get(stage, "")
@@ -112,6 +133,26 @@ def derive_phase(video, st):
     if not cands:
         return "ideation"
     return max(cands, key=PHASE_IDS.index)
+
+
+def can_move(ph):
+    i = PHASE_IDS.index(ph) if ph in PHASE_IDS else -1
+    nxt = PHASE_IDS[i + 1] if 0 <= i < len(PHASE_IDS) - 1 else ""
+    return nxt if nxt in MOVABLE else ""
+
+
+def fresh_marks(name, pids):
+    with _lock:
+        v = load_video(name)
+        if v.get("legacy"):
+            return
+        prs = [v.get("phases", {}).get(p) or {} for p in pids]
+        if not any(pr.get("done") for pr in prs):
+            return
+        for pr in prs:
+            if pr.get("done"):
+                pr["done"] = []
+        save_video(name, v)
 
 
 def catalog_status(name):
@@ -162,10 +203,11 @@ def list_videos():
             continue
         v, st = load_video(n), state(n)
         oq = sum(1 for q in questions(n) if not q.get("answer"))
+        needs = oq + (1 if (st or {}).get("stage") == "failed" else 0)
         ph = current_phase(n, v, st)
         rows.append({"name": n, "title": v.get("title") or n, "phase": ph, "origin": v.get("origin", ""),
-                     "series": v.get("series", []), "minutes": estimate_minutes(n), "stage": (st or {}).get("stage", ""), "open_questions": oq,
-                     "waiting_on": waiting_on(v, st, oq), "legacy": bool(v.get("legacy")),
+                     "series": v.get("series", []), "minutes": estimate_minutes(n), "stage": (st or {}).get("stage", ""), "open_questions": oq, "needs_you": needs,
+                     "waiting_on": waiting_on(v, st, oq), "legacy": bool(v.get("legacy")), "archived": bool(v.get("archived")),
                      "updated": max((os.path.getmtime(os.path.join(videos_dir(), n, f)) for f in ("video.json", "state.json")
                                      if os.path.exists(os.path.join(videos_dir(), n, f))), default=0)})
     return rows
@@ -630,8 +672,24 @@ def ask(name, text, options=None, frm="claude"):
 
 def pending_answers(name):
     """Answers that haven't gone to Claude: a question a run asked (it carries "job"), answered, not sent on yet."""
-    return [q for q in questions(name) if q.get("from") == "claude" and "job" in q and (q.get("answer") or "").strip()
-            and not q.get("sent") and not q.get("action")]
+    return [q for q in questions(name) if q.get("from") in ("claude", "studio") and "job" in q and (q.get("answer") or "").strip()
+            and not q.get("sent") and not q.get("action") and not (q.get("failed_job") and q["answer"].strip() == LEAVE_IT)]
+
+
+LEAVE_IT = "Leave it"         # a failed run's answer that asks Claude for nothing
+
+
+def flag_failure(name, jid, label, why):
+    """A run that failed becomes a question for Dennis (once per run): the board's badge counts it, and "Try it again"
+    goes to Claude like any other answer."""
+    with _lock:
+        qs = questions(name)
+        if any(q.get("failed_job") == jid for q in qs):
+            return None
+        q = {"id": uuid.uuid4().hex[:8], "from": "studio", "text": "\"%s\" failed: %s" % (label, why), "options": ["Try it again", LEAVE_IT],
+             "answer": "", "asked": now(), "answered": "", "job": jid, "failed_job": jid}
+        qs.append(q); _write(_qpath(name), qs)
+    return q
 
 
 def mark_sent(name, ids, jid):

@@ -777,6 +777,49 @@ def op_make(a):
         line["id"], line["file"], line["duration"], line["credits_used"] if line["credits_used"] is not None else "?"))
 
 
+LISTEN_MODEL = "heygen-voice-1-turbo-free"
+
+
+def op_listen(a):
+    """A free, voice-only take of a line before it's made, in the voice it will have: to hear the words and the timing.
+    Never the real clip (an avatar line is still quoted and made as before); it's kept with the text it says."""
+    d = video_dir(a.name)
+    profile, cfg = profile_cfg(d)
+    s = load_store(d)
+    line = get_line(s, a.line)
+    li = line.get("listen") or {}
+    if li.get("text") == line["text"] and li.get("file") and os.path.exists(os.path.join(d, li["file"])):
+        return emit(a, {"ok": True, "line": line}, "%s: already have a listen take: %s" % (line["id"], li["file"]))
+    acct = account()
+    voice = line.get("voice")
+    if not voice and line.get("avatar"):
+        voice = next((x.get("voice") for x in acct["avatars"] if x["id"] == line["avatar"]), None)
+    if not voice:
+        voice = resolve(cfg, acct, s)[0].get("voice")
+    if not voice:
+        raise Fail("no voice to read it in: yt heygen use %s --voice NAME" % a.name)
+    rc, b = heygen("user", "me", "get")
+    before = credits_left(b.get("data") or {}) if rc == 0 else None
+    req = os.path.join(d, "heygen", "%s.listen.request.json" % line["id"])
+    write_json(req, {"voice_id": voice, "text": line["text"], "model": LISTEN_MODEL})
+    rc, b = heygen("model", "audio", "tts", "create", "-d", req, timeout=600)
+    if rc != 0 or "data" not in b or not b["data"].get("audio_url"):
+        raise Fail("the free voice take failed: %s" % why(rc, b))
+    out = os.path.join(d, "heygen", "%s.listen.wav" % line["id"])
+    download(b["data"]["audio_url"], out)
+    rc, b = heygen("user", "me", "get")
+    after = credits_left(b.get("data") or {}) if rc == 0 else None
+    used = round(before - after, 2) if before is not None and after is not None else None
+    with store_lock(d):
+        s = load_store(d)
+        cur = get_line(s, line["id"])
+        cur["listen"] = {"file": os.path.relpath(out, d), "text": line["text"], "voice": voice, "model": LISTEN_MODEL,
+                         "duration": probe_duration(out), "at": now(), "credits_used": used}
+        save_store(d, s)
+    warn = " (HeyGen charged %s credits for it)" % used if used else ""
+    emit(a, {"ok": True, "line": cur}, "%s: free voice take %s, %.1f s%s" % (line["id"], cur["listen"]["file"], cur["listen"]["duration"] or 0, warn))
+
+
 def seg_at(segs, t, flat_d):
     for c in segs:
         if c["flat_start"] - 1e-6 <= t < c["flat_end"] - 1e-6:
@@ -1143,6 +1186,8 @@ def main():
         c.add_argument("--json", action="store_true")
         if op == "place":
             c.add_argument("--at", type=float); c.add_argument("--replace"); c.add_argument("--exact", action="store_true")
+    c = sub.add_parser("listen", help="a free voice-only take of a line before it's made (heygen-voice-1-turbo-free)")
+    c.add_argument("name"); c.add_argument("line"); c.add_argument("--json", action="store_true")
     for op in ("drop", "lines"):
         c = sub.add_parser(op, help="delete a line that is not in the cut" if op == "drop" else "this video's lines")
         c.add_argument("name")
@@ -1151,7 +1196,7 @@ def main():
         c.add_argument("--json", action="store_true")
     a = p.parse_args()
     ops = {"check": op_check, "list": op_list, "use": op_use, "say": op_say, "mirror": op_mirror, "make": op_make, "place": op_place,
-           "unplace": op_unplace, "drop": op_drop, "lines": op_lines}
+           "unplace": op_unplace, "drop": op_drop, "lines": op_lines, "listen": op_listen}
     try:
         ops[a.cmd](a)
     except Fail as e:

@@ -490,51 +490,77 @@ for k, o in enumerate(thumbs, 1):
     if face != "frame" and not any(os.path.isfile(os.path.join(b, face)) for b in (W, os.path.join(ROOT, "shared", "img", "headshots"), ROOT)):
         problems.append("thumbnail %d: no headshot %s in the video's folder or shared/img/headshots/" % (k, face))
 
-# ---- YOUTUBE.md ----
+# ---- YOUTUBE.md: every box to paste, in the order YouTube Studio's upload screens ask for it ----
 SRCV = (load(os.path.join(Y, "source.json"), {}) or {}).get("video")
-L = ["# YouTube: %s" % NAME, "",
-     "Published length %s (%s %.1f s%s). Built %s from `youtube/metadata.json`; rebuild with `yt youtube %s` after"
-     " filling Bitly links in `youtube/links.tsv`." % (stamp(total, total), "the finished video %s," % SRCV if SRCV else "flat cut", t["main"],
-         ", sting at %s" % stamp(t["intro"]["at"], total) if t["intro"] else "", dt.datetime.now().strftime("%Y-%m-%d %H:%M"), NAME), ""]
-if os.path.isfile(os.path.join(Y, "bitly-skipped.txt")) and any(not r["bitly"] and not youtube_url(r["url"]) for r in rows):
+RJ = load(os.path.join(W, "render.json"), {}) or {}
+STAGE = (load(os.path.join(W, "state.json"), {}) or {}).get("stage", "")
+long_left = [r for r in rows if not r["bitly"] and not youtube_url(r["url"])]
+
+
+def box(text):
+    """A box to copy as it is (the studio puts a Copy button on it)."""
+    return ["```", text, "```"]
+
+
+def altered():
+    """YouTube's "Altered content": yes when a HeyGen line (his twin or his cloned voice) is in the video."""
+    if isinstance(meta.get("altered_content"), bool):
+        return meta["altered_content"], ""
+    hl = (load(os.path.join(W, "heygen", "lines.json"), {}) or {}).get("lines") or []
+    scenes_video = os.path.isfile(os.path.join(W, "scenes-cut.json"))
+    if any(l.get("status") == "placed" or (scenes_video and l.get("status") == "made") for l in hl):
+        return True, "the video uses your HeyGen twin or your cloned voice"
+    return False, ""
+
+
+def playlist_for(title):
+    for p in sorted(os.listdir(os.path.join(ROOT, "catalog", "series"))) if os.path.isdir(os.path.join(ROOT, "catalog", "series")) else []:
+        s = load(os.path.join(ROOT, "catalog", "series", p), {}) if p.endswith(".json") else {}
+        if (s or {}).get("title") == title:
+            return s.get("playlist") or ""
+    return ""
+
+
+if os.path.isfile(os.path.join(Y, "bitly-skipped.txt")) and long_left:
     notes.append("links are long: Bitly skipped, " + open(os.path.join(Y, "bitly-skipped.txt")).read().strip())
-if problems or notes or meta.get("for_dennis"):
-    L += ["## Check before publishing", ""]
-    L += ["- **Fix:** %s" % p for p in problems] + ["- %s" % n for n in notes] + ["- **For you:** %s" % x for x in meta.get("for_dennis", [])] + [""]
-L += ["## Title", "", "Pick one (≤ 100 characters; about 70 show in search):", ""]
-for n, tt in enumerate(titles, 1):
-    L.append("%d. **%s** (%d)%s" % (n, tt["title"], len(tt["title"]), " · " + tt["why"] if tt.get("why") else ""))
-L += ["", "## Description", "", "%d characters with these links (limit 5,000; the first ~157 show above the fold)." % len(desc), "",
-      "```", desc, "```", ""]
-L += ["## Links to shorten", "",
-      "`yt shorten %s` makes every missing Bitly link through the profile's Bitly account and rebuilds;"
-      " the pipeline runs it after each draft. By hand instead: shorten each long link, paste it into the `bitly` column"
-      " of `youtube/links.tsv`, then `yt youtube %s`." % (NAME, NAME), "",
-      "| Link | Where | Suggested back-half | Bitly | Long link (with UTM) |", "| --- | --- | --- | --- | --- |"]
-for r in rows:
-    if not youtube_url(r["url"]):
-        L.append("| %s | %s | `%s` | %s | `%s` |" % (r["label"], r["placement"], r["back_half"], r["bitly"] or "-", r["long"]))
-L += ["", "## Chapters", "", "Already in the description; YouTube builds them from it (first at 00:00, at least three, each ≥ 10 s).", "",
-      "```", chapters_txt, "```", ""]
-L += ["## Cards (suggested videos at timestamps)", "", "Studio → Editor → Cards. At most 5; hidden while the end screen shows.", ""]
-if cards:
-    L += ["| At | Card | Teaser | Why here |", "| --- | --- | --- | --- |"]
-    for c in cards:
-        L.append("| %s | %s | %s | %s |" % (stamp(c["at"], total), c.get("target", ""), c.get("teaser", ""), c.get("why", "")))
+L = ["# YouTube: %s" % NAME, "",
+     "Every box below goes into YouTube Studio as it is, top to bottom, in the order the upload screens ask for it; the"
+     " short links are already in them. Published length %s (%s %.1f s%s). Built %s from `youtube/metadata.json`: change"
+     " that, then `yt youtube %s`." % (stamp(total, total), "the finished video %s," % SRCV if SRCV else "flat cut", t["main"],
+         ", sting at %s" % stamp(t["intro"]["at"], total) if t["intro"] else "", dt.datetime.now().strftime("%Y-%m-%d %H:%M"), NAME), ""]
+checks = ["- [ ] **Fix:** %s" % p for p in problems] + ["- [ ] %s" % n for n in notes]
+if long_left:
+    checks.append("- [ ] %d link%s still long in the boxes below (%s): `yt shorten %s` makes the short one%s and rebuilds this page"
+                  % (len(long_left), "" if len(long_left) == 1 else "s", "; ".join("%s, %s" % (r["label"], "pinned comment" if r["placement"] == "pinned" else "description")
+                     for r in long_left), NAME, "" if len(long_left) == 1 else "s"))
+if checks:
+    L += ["## Before you publish", ""] + checks + [""]
+if meta.get("for_dennis"):
+    L += ["## Notes from the draft", ""] + ["- %s" % x for x in meta["for_dennis"]] + [""]
+
+done_videos = sorted((f for f in os.listdir(W) if f.lower().endswith((".mp4", ".mov"))),
+                     key=lambda f: ("nomusic" in f.replace("-", "").lower(), f))     # the music version first, its twin after
+if SRCV:
+    upload = "`%s`" % SRCV
+elif done_videos:
+    upload = "`videos/%s/%s`%s" % (NAME, done_videos[0], " (the one with music; `%s` is the twin without)" % done_videos[1] if len(done_videos) > 1 else "")
 else:
-    L.append("None suggested.")
-L += ["", "## End screen", "",
-      "Studio → Editor → End screen, from %s to the end (%.0f s)%s." % (stamp(es_start, total), es_len,
-          "; the end card leaves an outlined box for the video element and a circle for subscribe" if t["outro"] else ""), ""]
-for e in es:
-    L.append("- **%s**%s%s" % (e.get("type", "?").capitalize(), ": " + e["target"] if e.get("target") else "", " · " + e["label"] if e.get("label") else ""))
-L += ["", "## Tags", "", "%d characters (limit 500):" % tags_len, "", "```", ", ".join(tags), "```", ""]
+    upload = "the rendered video from `%s`%s" % (RJ.get("deliver") or "~/Movies/YouTube Renders/" + NAME,
+        " (on the work Mac it lands once `yt import` brings it back)" if STAGE == "awaiting-import" else ", once it's rendered")
+L += ["## 1. Upload", "", "Studio → Create → Upload videos: %s." % upload, ""]
+
+L += ["## 2. Details", "", "### Title", "", "Pick one (≤ 100 characters; about 70 show in search).", ""]
+for n, tt in enumerate(titles, 1):
+    L += ["**%d.** %d characters%s" % (n, len(tt["title"]), " · " + tt["why"] if tt.get("why") else ""), ""] + box(tt["title"]) + [""]
+L += ["### Description", "",
+      "%d characters (limit 5,000; the first ~157 show above the fold). The chapters are in it: YouTube makes them from"
+      " the timestamps." % len(desc), ""] + box(desc) + [""]
 tj = load(os.path.join(Y, "thumbnails.json"), {}) or {}
-L += ["## Thumbnail", ""]
+L += ["### Thumbnail", ""]
 if thumbs:
-    L += ["Studio → Details → Thumbnail → Upload file: `thumbnail-N.jpg` (3840x2160). From the YouTube app the limit is"
-          " 2 MB: use `thumbnail-N-mobile.jpg` (1280x720) there. Side by side: `youtube/thumbnails.jpg`."
-          " Rerun with `yt thumb %s` after changing the options in metadata.json." % NAME, "",
+    L += ["Upload file: one of the `youtube/thumbnail-N.jpg` below (3840x2160; side by side in `youtube/thumbnails.jpg`)."
+          " From the phone app the limit is 2 MB: use `thumbnail-N-mobile.jpg` there. New words or a new frame: change the"
+          " options in metadata.json, then `yt thumb %s`." % NAME, "",
           "| # | Headline | Face | File | Note |", "|---|---|---|---|---|"]
     for k, o in enumerate(thumbs, 1):
         r = tj.get(str(k)) or {}
@@ -549,10 +575,51 @@ if thumbs:
 else:
     L.append("No thumbnail options in metadata.json.")
 L.append("")
-L += ["## Pinned comment", "", "```", pinned, "```", ""]
-L += ["## Captions", "", "Upload `youtube/captions.srt` (Studio → Subtitles → Add → Upload file → With timing): %d cues on the"
-      " published video's clock%s. Your own captions replace YouTube's automatic ones, and AI search reads them." % (
+series = (meta.get("catalog") or {}).get("series") or ""
+plu = playlist_for(series) if series else ""
+L += ["### Playlists", "", ("**%s**%s" % (series, " (%s)" % plu if plu else " (make the playlist first if it doesn't exist yet)")) if series else "None.", ""]
+L += ["### Audience", "", "**%s**" % ("Yes, it's made for kids" if ycfg.get("made_for_kids") else "No, it's not made for kids"), ""]
+alt, why_alt = altered()
+L += ["### Show more", "", "- **Altered content:** %s%s" % ("Yes" if alt else "No", " (%s)" % why_alt if why_alt else "")]
+if ycfg.get("category"):
+    L.append("- **Category:** %s" % ycfg["category"])
+L += ["- **Tags:** %d characters (limit 500)" % tags_len, ""] + box(", ".join(tags)) + [""]
+
+L += ["## 3. Video elements", "", "### Subtitles", "",
+      "Add → Upload file → With timing → `youtube/captions.srt`: %d cues on the published video's clock%s. Your own captions"
+      " replace YouTube's automatic ones, and AI search reads them." % (
           ncues, ", with %d correction%s" % (len(meta.get("caption_fixes", [])), "" if len(meta.get("caption_fixes", [])) == 1 else "s") if meta.get("caption_fixes") else ""), ""]
+L += ["### End screen", "", "From %s to the end (%.0f s)%s:" % (stamp(es_start, total), es_len,
+      "; the end card leaves an outlined box for the video element and a circle for subscribe" if t["outro"] else ""), ""]
+for e in es:
+    L.append("- **%s**%s%s" % (e.get("type", "?").capitalize(), ": " + e["target"] if e.get("target") else "", " · " + e["label"] if e.get("label") else ""))
+L += ["", "### Cards", ""]
+if cards:
+    L += ["At most 5; they're hidden while the end screen shows.", ""]
+    for c in cards:
+        tgt = c.get("target", "")
+        u = re.search(r"https?://[^\s)]+", tgt)
+        name_ = re.sub(r"\s*\(?https?://[^\s)]+\)?\s*", " ", tgt).strip()
+        L += ["**At %s: %s**%s" % (stamp(c["at"], total), name_ or "a card", " · " + c["why"] if c.get("why") else ""), ""]
+        if u:
+            L += ["The video:", ""] + box(u.group(0)) + [""]
+        if c.get("teaser"):
+            L += ["Teaser text:", ""] + box(c["teaser"]) + [""]
+else:
+    L += ["None suggested.", ""]
+
+L += ["## 4. After it's live", "", "### Pinned comment", "", "Post it on the video as the channel, then ⋮ → Pin.", ""] + box(pinned) + [""]
+L += ["Then record the link: `yt published %s <the YouTube link>`." % NAME, ""]
+
+L += ["## Where each link goes", "",
+      "The links in the boxes above and the page each one opens. Every short link carries its own UTM tags (utm_content"
+      " names the spot), so each spot reports on its own; the full links are in `youtube/links.tsv`.", "",
+      "| In | Link | Opens |", "| --- | --- | --- |"]
+for r in rows:
+    if not youtube_url(r["url"]):
+        where = "Pinned comment" if r["placement"] == "pinned" else "Description: %s" % r["label"] if r["placement"] == "desc" else "%s: %s" % (r["placement"], r["label"])
+        L.append("| %s | %s | %s |" % (where, r["bitly"] or "the long link (not shortened yet)", r["url"]))
+L.append("")
 open(os.path.join(Y, "YOUTUBE.md"), "w").write("\n".join(L))
 os.makedirs(os.path.dirname(CAT), exist_ok=True)
 catalog_entry(meta, t, rows)

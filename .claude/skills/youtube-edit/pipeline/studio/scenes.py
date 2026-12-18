@@ -5,22 +5,26 @@ Each scene keeps who says it (me, avatar, voice), what it needs on screen, its f
 optional from/to in seconds), its match in the full demo video, and storyboard frames. State: videos/NAME/scenes.json.
 
   python3 scenes.py show NAME
-  python3 scenes.py set NAME KEY [--who me|avatar|voice] [--need TEXT] [--says TEXT] [--force]
-  python3 scenes.py attach NAME KEY FILE [--note TEXT] [--from S] [--to S]
+  python3 scenes.py set NAME KEY [--who me|avatar|voice] [--screen me|claude] [--need TEXT] [--says TEXT] [--force]
+  python3 scenes.py attach NAME KEY FILE [--note TEXT] [--from S] [--to S] [--by claude]
+  python3 scenes.py to-record NAME               # the scenes whose screens Claude records and that have no take of Claude's yet
+  python3 scenes.py wait NAME KEY [--until YYYY-MM-DD] [--why TEXT]   # hold a scene out of Record with Claude until then (both empty clears)
   python3 scenes.py match NAME KEY FILE --from S --to S [--why TEXT]
   python3 scenes.py placeholder NAME KEY "what's missing"
   python3 scenes.py frames NAME
   python3 scenes.py direct NAME KEY [--motion TEXT] [--gestures less|default]   # this scene's own HeyGen direction ("" clears)
   python3 scenes.py heygen-quote NAME            # a free HeyGen draft line, with its quote, for each avatar or voice scene
+  python3 scenes.py heygen-listen NAME           # a free voice-only take of each quoted line, then the preview with them
   python3 scenes.py heygen-make NAME --confirm C # makes them (C: the total credits Dennis said yes to), then the preview
   python3 scenes.py preview NAME                 # review/scenes-preview.mp4, every scene in order
 """
-import argparse, hashlib, json, os, re, subprocess, sys, tempfile, textwrap, threading, uuid
+import argparse, hashlib, json, os, re, subprocess, sys, tempfile, textwrap, threading, time, uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import core
 
 WHO = ("me", "avatar", "voice")
+SCREEN = ("me", "claude")       # who records a scene's screens: Dennis, or Claude with the demo recorder (pipeline/demo/demo.mjs)
 IMAGES = (".png", ".jpg", ".jpeg", ".gif", ".webp")
 VIDEOS = (".mp4", ".mov", ".m4v", ".webm", ".mkv")
 _lock = threading.RLock()
@@ -91,14 +95,50 @@ def _sig(scenes):
 def load(name):
     st, scenes = _state(name), parse_script(_script(name))
     saved, default = st.get("scenes", {}), st.get("who") if st.get("who") in WHO else "me"
+    screen = st.get("screen") if st.get("screen") in SCREEN else "me"
     out = []
     for i, s in enumerate(scenes, 1):
         x = saved.get(s["key"], {})
+        files = x.get("files", [])
         out.append(dict(s, n=i, who=x.get("who") if x.get("who") in WHO else default, need=x.get("need", ""), says=s["text"] if s["kind"] == "read" else x.get("says", ""),
-                        files=x.get("files", []), match=x.get("match"), frames=x.get("frames", [])))
+                        screen=x.get("screen") if x.get("screen") in SCREEN else screen, recorded=sum(1 for f in files if f.get("by") == "claude"),
+                        files=files, match=x.get("match"), frames=x.get("frames", []), wait=_waiting(x.get("wait"))))
     approved = st.get("approved", "") if st.get("approved_sig") == _sig(scenes) else ""
-    return {"who": default, "mode": st.get("mode", "files"), "demo": st.get("demo"), "scenes": out, "approved": approved,
+    return {"who": default, "screen": screen, "mode": st.get("mode", "files"), "demo": st.get("demo"), "scenes": out, "approved": approved,
             "stale": bool(st.get("approved")) and not approved}
+
+
+def _waiting(w):
+    """A scene that can't be recorded yet (a scheduled run that hasn't happened): {until, why}, or None once its day comes."""
+    if not isinstance(w, dict) or not (w.get("until") or w.get("why")):
+        return None
+    if w.get("until") and w["until"] <= time.strftime("%Y-%m-%d"):
+        return None
+    return {"until": w.get("until", ""), "why": w.get("why", "")}
+
+
+def set_wait(name, key, until="", why=""):
+    """Hold a scene out of "Record with Claude" until a day (YYYY-MM-DD), or with a reason only; both empty clears it."""
+    until, why = str(until or "").strip(), " ".join(str(why or "").split())[:200]
+    if until and not re.match(r"^\d{4}-\d{2}-\d{2}$", until):
+        raise ValueError("until: a date like 2026-12-21")
+    with _lock:
+        st = _state(name); x = st.setdefault("scenes", {}).setdefault(_scene(name, key), {})
+        if until or why:
+            x["wait"] = {"until": until, "why": why}
+        else:
+            x.pop("wait", None)
+        _save(name, st, keep_approval=True)
+
+
+def has_screens(s):
+    """A scene that shows screens: every demo beat, and a read his voice says over the screen (not him or his avatar on camera)."""
+    return s["kind"] == "demo" or s["who"] == "voice"
+
+
+def to_record(name):
+    """The scenes Claude records the screens for, still without a take of Claude's."""
+    return [s for s in load(name)["scenes"] if s["screen"] == "claude" and has_screens(s) and not s["recorded"] and not s["wait"]]
 
 
 def route(name):
@@ -108,6 +148,56 @@ def route(name):
     if st.get("demo") or (st.get("who") in ("avatar", "voice")):
         return "scenes"
     return "scenes" if any(x.get("who") in ("avatar", "voice") or x.get("files") for x in st.get("scenes", {}).values()) else "record"
+
+
+def cut_route(name):
+    raw = os.path.join(core.video_dir(name), "raw")
+    if os.path.isdir(raw) and any(f.lower().endswith(VIDEOS) for f in os.listdir(raw)):
+        return "record"
+    return route(name)
+
+
+def _nums(ns):
+    ns = [str(n) for n in ns]
+    return ("Scene " + ns[0]) if len(ns) == 1 else "Scenes " + ", ".join(ns[:-1]) + " and " + ns[-1]
+
+
+def cut_ready(name, ms=None):
+    b, ms = load(name), ms or make_state(name)
+    rows, blockers, warnings = ms["rows"], [], []
+    one = lambda ns, a, b_: a if len(ns) == 1 else b_
+    if not b["scenes"]:
+        blockers.append("no scenes yet: they come from the read-aloud lines and demo beats in SCRIPT.md")
+    mine = [s["n"] for s in b["scenes"] if s["who"] == "me"]
+    if mine:
+        blockers.append("%s %s set to you (Me), and a scenes cut has your avatar say every line: set %s to Avatar on Plan the scenes"
+                        % (_nums(mine), one(mine, "is", "are"), one(mine, "it", "them")))
+    voice = [r["n"] for r in rows if r["who"] == "voice" and r["says"]]
+    if voice:
+        blockers.append("%s %s set to Voice, and the scenes cut builds on your avatar's picture: set %s to Avatar on Plan the scenes"
+                        % (_nums(voice), one(voice, "is", "are"), one(voice, "it", "them")))
+    making = [r["n"] for r in rows if r["status"] == "making"]
+    if making:
+        blockers.append("%s %s being made at HeyGen: wait for %s" % (_nums(making), one(making, "is", "are"), one(making, "it", "them")))
+    quote = [r["n"] for r in rows if r["says"] and (not r["line"] or r["stale"]) and r["n"] not in making]
+    if quote:
+        blockers.append("%s need%s a quote (free), then making: Make it" % (_nums(quote), one(quote, "s", "")))
+    todo = [r for r in rows if r["line"] and not r["stale"] and r["status"] in ("draft", "failed")]
+    if todo:
+        blockers.append("%s %s still to make, about %s credits: Make it" % (_nums([r["n"] for r in todo]), one(todo, "is", "are"),
+                                                                          credits_text(sum((r["quote"] or {}).get("credits") or 0 for r in todo))))
+    if ms["silent"]:
+        warnings.append("%s %s nothing to say, so the cut leaves %s out" % (_nums(ms["silent"]), one(ms["silent"], "has", "have"), one(ms["silent"], "it", "them")))
+    said = [s for s in b["scenes"] if s["kind"] == "demo" and s["who"] != "me" and (s.get("says") or "").strip() and not s.get("match")]
+    cards = [s["n"] for s in said if s["files"] and all(f["file"].startswith("scenes/placeholders/") for f in s["files"])]
+    bare = [s["n"] for s in said if not s["files"]]
+    if cards:
+        warnings.append("%s %s only a placeholder card, which the cut shows as it is" % (_nums(cards), one(cards, "has", "have")))
+    if bare:
+        warnings.append("%s %s no footage, so the cut shows your avatar there" % (_nums(bare), one(bare, "has", "have")))
+    lines = [r for r in rows if r["says"]]
+    return {"ready": not blockers, "blockers": blockers, "warnings": warnings,
+            "summary": "%d of %d line%s made" % (sum(1 for r in lines if r["status"] in ("made", "placed") and not r["stale"]), len(lines), "" if len(lines) == 1 else "s")}
 
 
 def _scene(name, key):
@@ -148,6 +238,21 @@ def set_who(name, key, who):
         _save(name, st)
 
 
+def set_screen(name, key, screen):
+    """Who records a scene's screens (key "*" sets it for every scene, like who says them)."""
+    if screen not in SCREEN:
+        raise ValueError("screen: me or claude")
+    with _lock:
+        st = _state(name)
+        if key in (None, "", "*"):
+            st["screen"] = screen
+            for x in st.get("scenes", {}).values():
+                x.pop("screen", None)
+        else:
+            st.setdefault("scenes", {}).setdefault(_scene(name, key), {})["screen"] = screen
+        _save(name, st, keep_approval=True)
+
+
 def set_need(name, key, need, force=False):
     with _lock:
         st = _state(name); x = st.setdefault("scenes", {}).setdefault(_scene(name, key), {})
@@ -168,16 +273,22 @@ def set_says(name, key, text, force=True):
     return False
 
 
-def attach(name, key, rel, note=None, frm=None, to=None):
+def attach(name, key, rel, note=None, frm=None, to=None, by=None):
     rel = _rel(name, rel)
+    if by not in (None, "", "claude"):
+        raise ValueError("by: claude, or leave it out")
     with _lock:
         st = _state(name); x = st.setdefault("scenes", {}).setdefault(_scene(name, key), {})
         files = x.setdefault("files", [])
+        if not rel.startswith("scenes/placeholders/"):      # real footage takes the place of the scene's placeholder card
+            files[:] = [f for f in files if not f["file"].startswith("scenes/placeholders/")]
         f = next((f for f in files if f["file"] == rel), None)
         if f is None:
             f = {"file": rel, "note": ""}; files.append(f)
         if note is not None:
             f["note"] = str(note).strip()
+        if by:
+            f["by"] = by
         for k, val in (("from", frm), ("to", to)):
             if val not in (None, ""):
                 f[k] = _secs(val)
@@ -384,6 +495,30 @@ def _same_words(made, says):
     return "[" in (made or "") and strip(made) == strip(says)
 
 
+def _listen_of(name, l):
+    """The free voice take of a line, when it still says the line's words: {file, duration}, else None."""
+    li = (l or {}).get("listen") or {}
+    if not li.get("file") or li.get("text") != l.get("text") or not os.path.isfile(os.path.join(core.video_dir(name), li["file"])):
+        return None
+    return {"file": li["file"], "duration": li.get("duration")}
+
+
+def heygen_listen(name):
+    """A free voice take of every quoted line that isn't made yet, then the preview with them under the footage."""
+    n, failed = 0, []
+    for r in make_state(name)["rows"]:
+        if r["line"] and not r["stale"] and r["status"] in ("draft", "failed") and not r["listen"]:
+            try:
+                _yt("heygen", "listen", name, r["line"], "--json", timeout=600); n += 1
+                print("scene %d: free voice take" % r["n"], flush=True)
+            except ValueError as e:
+                failed.append("scene %d: %s" % (r["n"], e)); print("scene %d: %s" % (r["n"], e), flush=True)
+    preview(name)
+    if failed:
+        raise ValueError("%d free voice take%s failed: %s" % (len(failed), "" if len(failed) == 1 else "s", "; ".join(failed)))
+    return n
+
+
 def make_state(name):
     b, lines, st, pick = load(name), heygen_lines(name), _state(name), _pick(name)
     rows = []
@@ -397,6 +532,7 @@ def make_state(name):
         rows.append({"key": s["key"], "n": s["n"], "section": s["section"], "kind": s["kind"], "who": s["who"], "says": says,
                      "words": len(says.split()), "line": l.get("id", ""), "status": l.get("status", ""), "quote": l.get("quote"),
                      "file": l.get("file"), "duration": l.get("duration"), "error": l.get("error"),
+                     "listen": _listen_of(name, l),
                      "own": {k: hg[k] for k in SCENE_HEYGEN if k in hg},
                      "stale": bool(l) and (not _same_words(_spoken(name, s["key"], l.get("text", "")), says)
                                            or l.get("mode") != s["who"] or _off_pick(l, s["who"], p))})
@@ -570,7 +706,12 @@ def preview(name):
         foot = _footage(w, s)
         vids = [(os.path.join(w, f["file"]), f.get("from"), f.get("to")) for f in s.get("files", [])
                 if f["file"].lower().endswith(VIDEOS) and os.path.isfile(os.path.join(w, f["file"]))]
-        dur = (r.get("duration") or _probe(clip, "duration") or 3.0) if made else max(2.5, len((s.get("says") or "").split()) / 3.0)
+        hear = None if made else (r.get("listen") or None)
+        if hear and not os.path.isfile(os.path.join(w, hear["file"])):
+            hear = None
+        dur = ((r.get("duration") or _probe(clip, "duration") or 3.0) if made
+               else (hear.get("duration") or _probe(os.path.join(w, hear["file"]), "duration") or 3.0) + 0.3 if hear
+               else max(2.5, len((s.get("says") or "").split()) / 3.0))
         fast = None
         if vids and s["who"] != "me":
             foot = _reel(vids, os.path.join(tmp, "reel-%02d.mp4" % s["n"]), fit=dur)
@@ -588,6 +729,8 @@ def preview(name):
                 _part(out, dur, ("video", clip, 0.0, dur), own_audio=_probe(clip, "audio"))
             else:
                 _part(out, dur, foot or card(), audio=clip, pip=clip if avatar_video else None, label=fast)
+        elif hear:
+            _part(out, dur, foot or card(), audio=os.path.join(w, hear["file"]), label="Voice preview, free")
         else:
             _part(out, dur, foot or card(), label="Not made yet")
         parts.append(out)
@@ -643,28 +786,38 @@ def main(argv):
     ap = argparse.ArgumentParser(prog="scenes.py")
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("show"); s.add_argument("name")
-    s = sub.add_parser("set"); s.add_argument("name"); s.add_argument("key"); s.add_argument("--who"); s.add_argument("--need"); s.add_argument("--says"); s.add_argument("--force", action="store_true")
-    s = sub.add_parser("attach"); s.add_argument("name"); s.add_argument("key"); s.add_argument("file"); s.add_argument("--note"); s.add_argument("--from", dest="frm"); s.add_argument("--to")
+    s = sub.add_parser("set"); s.add_argument("name"); s.add_argument("key"); s.add_argument("--who"); s.add_argument("--screen"); s.add_argument("--need"); s.add_argument("--says"); s.add_argument("--force", action="store_true")
+    s = sub.add_parser("attach"); s.add_argument("name"); s.add_argument("key"); s.add_argument("file"); s.add_argument("--note"); s.add_argument("--from", dest="frm"); s.add_argument("--to"); s.add_argument("--by")
+    s = sub.add_parser("to-record"); s.add_argument("name")
+    s = sub.add_parser("wait"); s.add_argument("name"); s.add_argument("key"); s.add_argument("--until", default=""); s.add_argument("--why", default="")
     s = sub.add_parser("match"); s.add_argument("name"); s.add_argument("key"); s.add_argument("file"); s.add_argument("--from", dest="frm", required=True); s.add_argument("--to", required=True); s.add_argument("--why", default="")
     s = sub.add_parser("placeholder"); s.add_argument("name"); s.add_argument("key"); s.add_argument("title"); s.add_argument("--note")
     s = sub.add_parser("frames"); s.add_argument("name")
     s = sub.add_parser("direct"); s.add_argument("name"); s.add_argument("key"); s.add_argument("--motion"); s.add_argument("--gestures")
     s = sub.add_parser("heygen-quote"); s.add_argument("name")
+    s = sub.add_parser("heygen-listen"); s.add_argument("name")
     s = sub.add_parser("heygen-make"); s.add_argument("name"); s.add_argument("--confirm", required=True)
     s = sub.add_parser("preview"); s.add_argument("name")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "show":
             print(json.dumps(load(a.name), indent=1, ensure_ascii=False))
+        elif a.cmd == "wait":
+            set_wait(a.name, a.key, a.until, a.why)
+            print("waiting until %s: %s" % (a.until or "you say", a.why) if (a.until or a.why) else "not waiting")
         elif a.cmd == "set":
             if a.who:
                 set_who(a.name, a.key, a.who)
+            if a.screen:
+                set_screen(a.name, a.key, a.screen)
             if a.need is not None:
                 print("need set" if set_need(a.name, a.key, a.need, a.force) else "need kept (Dennis's or already set; --force replaces it)")
             if a.says is not None:
                 print("says set" if set_says(a.name, a.key, a.says, a.force) else "says kept (Dennis's or already set; --force replaces it)")
         elif a.cmd == "attach":
-            print("attached %s" % attach(a.name, a.key, a.file, a.note, a.frm, a.to))
+            print("attached %s" % attach(a.name, a.key, a.file, a.note, a.frm, a.to, a.by))
+        elif a.cmd == "to-record":
+            print(json.dumps([{k: s[k] for k in ("key", "n", "section", "kind", "who", "text", "need", "says", "files")} for s in to_record(a.name)], indent=1, ensure_ascii=False))
         elif a.cmd == "match":
             match(a.name, a.key, a.file, a.frm, a.to, a.why); print("matched %s" % a.key)
         elif a.cmd == "placeholder":
@@ -674,6 +827,8 @@ def main(argv):
         elif a.cmd == "direct":
             set_scene_heygen(a.name, a.key, a.motion, a.gestures)
             print("scene %s: %s" % (a.key, json.dumps(((_state(a.name).get("scenes") or {}).get(a.key) or {}).get("heygen") or {})))
+        elif a.cmd == "heygen-listen":
+            print("free voice takes: %d" % heygen_listen(a.name))
         elif a.cmd == "heygen-quote":
             print("quoted %d scene(s)" % heygen_quote(a.name))
         elif a.cmd == "heygen-make":

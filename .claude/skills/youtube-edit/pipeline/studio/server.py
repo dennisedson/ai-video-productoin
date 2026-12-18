@@ -8,16 +8,19 @@ Reads and writes videos/<name>/ through core.py; starts `yt` commands and Claude
 """
 import base64, json, mimetypes, os, re, shlex, shutil, subprocess, sys, threading, time, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit, parse_qs, unquote
+from urllib.parse import urlsplit, parse_qs, unquote, quote
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import core, costs, scenes
+import analytics, core, costs, scenes
 
 WEB = os.path.join(HERE, "web")
 PIPE = os.path.dirname(HERE)
 EDITABLE_EXTRA = ("notes.txt", "PAPER-CUT.md", "CHECKPOINT-B.md")
 READ_ONLY = ("youtube/YOUTUBE.md",)
+GATE_TEXT = {"cut": "a video moves into Cut when its cut starts: Recording › Start the cut",
+             "storyboard": "a video moves into Storyboard when you approve the cut: Cut › Approve",
+             "render": "a video moves into Render when you approve the storyboard: Storyboard › Approve"}
 _actions = threading.Lock()
 
 
@@ -39,7 +42,13 @@ def yt_argv(*args):
     return ([yt] if yt else ["bash", os.path.join(PIPE, "yt")]) + list(args)
 
 
-def claude_argv(prompt, extra=()):
+def claude_argv(prompt, extra=(), needs=True):
+    """A Claude run; every run but the chat also gets prompts/needs-you.md: what it needs from Dennis is a question."""
+    if needs:
+        try:
+            prompt = prompt.rstrip() + "\n\n" + open(os.path.join(HERE, "prompts", "needs-you.md")).read()
+        except OSError:
+            pass
     cfg = config()
     bin_ = os.environ.get("STUDIO_CLAUDE") or cfg.get("CLAUDE_BIN") or "claude"
     model = os.environ.get("STUDIO_MODEL", "sonnet")
@@ -87,12 +96,35 @@ def reviews(name):
     }
 
 
+def cut_gate(name, st=None, ms=None):
+    st = core.state(name) if st is None else st
+    stage, failed = (st or {}).get("stage", ""), core.cut_failure(st)
+    out = {"route": scenes.cut_route(name), "stage": stage, "failed": failed, "started": bool(stage) and not failed,
+           "running": any(j["running"] and j["id"] in core._procs and (j.get("label") or "").startswith("Start the cut") for j in core.jobs(name, 20))}
+    if out["route"] == "scenes":
+        out.update(scenes.cut_ready(name, ms))
+    else:
+        raw = os.path.join(core.video_dir(name), "raw")
+        vids = sorted(f for f in os.listdir(raw) if f.lower().endswith(scenes.VIDEOS)) if os.path.isdir(raw) else []
+        out.update(ready=bool(vids), warnings=[], summary=", ".join(vids),
+                   blockers=[] if vids else ["nothing in raw/ yet: put the camera file in (the one with the mic), and the screen file for a tutorial"])
+    return out
+
+
+def derived_done(ms):
+    if ms is None:
+        return {}
+    return {"recording/make": not ms["to_make"] and not ms["unquoted"] and not any(r["status"] == "making" for r in ms["rows"])}
+
+
 def detail(name):
     v = core.load_video(name); st = core.state(name)
     w = core.video_dir(name)
     ph = core.current_phase(name, v, st)
     cut = (core._read(os.path.join(w, "cut-map.json"), None) or {}).get("flat_duration")
-    return {"video": v, "phase": ph, "stage": (st or {}).get("stage", ""),
+    ms = scenes.make_state(name) if scenes.route(name) == "scenes" else None
+    return {"video": v, "phase": ph, "stage": (st or {}).get("stage", ""), "can_move": core.can_move(ph),
+            "cut_gate": cut_gate(name, st, ms), "derived": derived_done(ms),
             "history": (st or {}).get("history", [])[-8:],
             "phases": core.PHASES, "progress": v.get("phases", {}),
             "docs": {d: os.path.exists(os.path.join(w, d)) for d in all_docs()},
@@ -103,7 +135,7 @@ def detail(name):
                            source="cut" if cut else "script"),
             "first": {"%s/%s" % (p["id"], s["id"]): first_state(name, v, p["id"], s["id"]) for p in core.PHASES for s in p["steps"] if s.get("first")},
             "route": scenes.route(name), "scenes": scenes.load(name), "working": working(name, st), "now": time.time(),
-            "make": scenes.make_state(name) if scenes.route(name) == "scenes" else None, "cost": costs.summary(name),
+            "make": ms, "cost": costs.summary(name),
             "pending_answers": [dict(id=q["id"], waiting=asker_running(name, q)) for q in core.pending_answers(name)]}
 
 
@@ -169,6 +201,78 @@ def auto_answers(name, *_):
 core.on_job_done.append(auto_answers)
 
 
+def run_failure(m, log):
+    """Why a finished run failed, in a line, or "" when it didn't (a run Dennis stopped didn't fail)."""
+    rc = m.get("exit")
+    if rc is None or rc < 0 or m.get("kind") == "chat":
+        return ""
+    for chunk in reversed([c for c in re.split(r"\n(?=\{)", (log or "").strip()) if c.strip().startswith("{")]):
+        try:
+            j = json.loads(chunk)
+        except ValueError:
+            continue
+        if isinstance(j, dict) and "is_error" in j:
+            if j.get("is_error") or rc:
+                why = (j.get("result") or "").strip() or str(j.get("subtype") or "error").replace("_", " ")
+                return " ".join(why.split())[:300]
+            return ""
+    if not rc:
+        return ""
+    lines = [l.strip() for l in (log or "").splitlines() if l.strip()]
+    tail = next((l for l in reversed(lines) if re.search(r"error|fail|refus|can't|cannot|not ", l, re.I)), lines[-1] if lines else "")
+    return (re.sub(r"^(\w+Error|error):\s*", "", tail) or "it stopped with exit %d" % rc)[:300]
+
+
+def flag_failed_run(name, m):
+    try:
+        log = core.job(name, m["id"]).get("log", "")
+    except (KeyError, ValueError):
+        log = ""
+    why = run_failure(m, log)
+    if why:
+        core.flag_failure(name, m["id"], m.get("label") or m.get("kind") or "a run", why)
+
+
+def studio_url(name, m=None):
+    port = os.environ.get("STUDIO_PORT", "4040")
+    where = "/".join(quote(m[k]) for k in ("phase", "step") if m and m.get(k)) if m and m.get("phase") else ""
+    return "http://127.0.0.1:%s/#/v/%s%s" % (port, quote(name), "/" + where if where else "")
+
+
+def notify(title, message, url):
+    """A Mac notification; a click opens the studio there (terminal-notifier), or just shows (osascript)."""
+    if sys.platform != "darwin" or os.environ.get("STUDIO_NOTIFY") == "0" or "unittest" in sys.modules:
+        return
+    tn = shutil.which("terminal-notifier") or next((p for p in ("/opt/homebrew/bin/terminal-notifier", "/usr/local/bin/terminal-notifier") if os.path.exists(p)), None)
+    try:
+        if tn:
+            subprocess.run([tn, "-title", title, "-message", message, "-open", url, "-group", "studio-" + title, "-sound", "default"],
+                           capture_output=True, timeout=10)
+            return
+        esc = lambda x: x.replace("\\", "").replace('"', "'")
+        subprocess.run(["osascript", "-e", 'display notification "%s" with title "%s" sound name "default"' % (esc(message), esc(title))],
+                       capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def notify_needs_you(name, m):
+    """When a run (not the chat) failed, tell him. (A question Claude asks with yt ask notifies on its own.)"""
+    if m.get("kind") == "chat":
+        return
+    open_q = [q for q in core.questions(name) if q.get("failed_job") == m["id"] and not (q.get("answer") or "").strip()]
+    if not open_q:
+        return
+    title = core.load_video(name).get("title") or name
+    first = " ".join(open_q[0]["text"].split())
+    more = " (+%d more)" % (len(open_q) - 1) if len(open_q) > 1 else ""
+    notify(title[:60], ("Needs you: " + first)[:180] + more, studio_url(name, m))
+
+
+core.on_job_done.append(flag_failed_run)
+core.on_job_done.append(notify_needs_you)
+
+
 def working(name, st):
     jobs, took = core.jobs(name, 40), {}
     for j in jobs:
@@ -221,6 +325,73 @@ def form_job(name, ph, form, fields, where, label=None, extra=None, first=False)
     return core.start_job(name, "request", claude_argv(prompt), label=label or form["label"], where=where, extra=extra)
 
 
+VOICEOVER_LABEL = "Write the voice-over"
+VOICEOVER_DELAY = 20.0          # seconds after the last Me/Avatar/Voice click, so a row of clicks makes one run
+_vo_timers, _vo_lock = {}, threading.Lock()
+
+
+def needs_voiceover(name):
+    """Demo scenes his avatar or voice narrates that have nothing to say yet."""
+    return [s for s in scenes.load(name)["scenes"] if s["kind"] == "demo" and s["who"] in ("avatar", "voice") and not (s.get("says") or "").strip()]
+
+
+def feeding_run(name):
+    return next((j for j in core.jobs(name, 40) if j["running"] and j["id"] in core._procs and j.get("kind") != "chat"), None)
+
+
+def start_voiceover(name):
+    """A Claude run that writes the voice-over for those scenes, in his voice; never over a line already there."""
+    todo = needs_voiceover(name)
+    if not todo:
+        return None
+    if feeding_run(name):
+        voiceover_soon(name)                  # one at a time: look again when this one has had time to end
+        return None
+    v = core.load_video(name)
+    which = ", ".join("scene %d (%s)" % (s["n"], s["key"]) for s in todo)
+    prompt = fill(open(os.path.join(HERE, "prompts", "voiceover.md")).read(),
+                  {"name": name, "scenes": which, "profile": v.get("profile") or "hubspot"})
+    return core.start_job(name, "request", claude_argv(prompt), label=VOICEOVER_LABEL, where={"phase": "recording", "step": "scenes"})
+
+
+def voiceover_soon(name, delay=None):
+    """After a scene goes to Avatar or Voice: write what's missing once the clicking stops."""
+    if "unittest" in sys.modules and not os.environ.get("STUDIO_TEST_VOICEOVER"):
+        return                                # a test's clicks never start a real Claude run
+    def fire():
+        with _vo_lock:
+            _vo_timers.pop(name, None)
+        try:
+            start_voiceover(name)
+        except Exception as e:
+            print("voice-over for %s: %s" % (name, e), file=sys.stderr)
+    with _vo_lock:
+        old = _vo_timers.pop(name, None)
+        if old:
+            old.cancel()
+        t = threading.Timer(VOICEOVER_DELAY if delay is None else delay, fire)
+        t.daemon = True
+        _vo_timers[name] = t
+        t.start()
+
+
+def start_recording(name, key=""):
+    """A Claude run that records the screens of the scenes set to Claude (or one of them) with the demo recorder."""
+    todo = scenes.to_record(name)
+    if key:
+        todo = [s for s in todo if s["key"] == key] or [s for s in scenes.load(name)["scenes"] if s["key"] == key and s["screen"] == "claude"]
+    if not todo:
+        raise ValueError("no scene is waiting for Claude to record it: set one to Claude under Who records the screens")
+    if any(j["running"] and j["id"] in core._procs and (j.get("label") or "").startswith("Record the screens") for j in core.jobs(name)):
+        raise ValueError("Claude is already recording this video's screens")
+    v = core.load_video(name)
+    which = ", ".join("scene %d (%s)" % (s["n"], s["key"]) for s in todo)
+    prompt = fill(open(os.path.join(HERE, "prompts", "record-screens.md")).read(),
+                  {"name": name, "scenes": which, "profile": v.get("profile") or "hubspot"})
+    label = "Record the screens: " + ("scene %d" % todo[0]["n"] if len(todo) == 1 else "%d scenes" % len(todo))
+    return core.start_job(name, "request", claude_argv(prompt), label=label, where={"phase": "recording", "step": "scenes"})
+
+
 _firsts = threading.Lock()
 
 
@@ -247,6 +418,10 @@ def first_state(name, v, pid, sid):
     else:
         why = "it ran already" if jid else ""
     out = {"job": jid, "auto": not why, "why": why}
+    wid = ((v.get("phases", {}).get(pid) or {}).get("waits") or {}).get(sid, "")
+    w = (core._read(os.path.join(core._jdir(name), wid + ".json"), None) or {}) if wid and not why and wid in core._procs else {}
+    if w and w.get("exit", 0) is None:
+        out["waiting"] = w.get("label") or w.get("kind") or "another run"
     if jid:
         out.update(job_brief(name, jid, with_reply=not (f.get("writes") or f.get("adds"))))
     fx = ((v.get("phases", {}).get(pid) or {}).get("fix") or {}).get(sid) or {}
@@ -331,11 +506,17 @@ def start_first(name, pid, sid, auto):
     with _firsts:
         v = core.load_video(name)
         if auto:
-            if pid != core.current_phase(name, v):
-                return {"skipped": "the video isn't in this stage"}
-            st = first_state(name, v, pid, sid)
-            if not st["auto"]:
-                return {"skipped": st["why"]}
+            why = "the video isn't in this stage" if pid != core.current_phase(name, v) else first_state(name, v, pid, sid)["why"]
+            other = None if why else feeding_run(name)
+            if other:
+                v.setdefault("phases", {}).setdefault(pid, {"done": []}).setdefault("waits", {})[sid] = other["id"]
+                core.save_video(name, v)
+                label = other.get("label") or other["kind"]
+                return {"skipped": "it starts on its own when \"%s\" is done" % label, "waiting": label}
+            if why:
+                if ((v.get("phases", {}).get(pid) or {}).get("waits") or {}).pop(sid, None):
+                    core.save_video(name, v)
+                return {"skipped": why}
         ph, where = core.phase(pid), step_of({"phase": pid, "step": sid})
         extra = dict(backup_docs(name, f.get("writes", []) + f.get("adds", []), v), first=True)
         if f.get("action"):
@@ -347,9 +528,28 @@ def start_first(name, pid, sid, auto):
             fields = {k: fill(str(x), {"target": "%g" % target, "max": "%g" % mx}) for k, x in (f.get("fields") or {}).items()}
             jid = form_job(name, ph, form, fields, where, label="First pass: " + form["label"], extra=extra, first=True)
         v = core.load_video(name)
-        v.setdefault("phases", {}).setdefault(pid, {"done": []}).setdefault("first", {})[sid] = jid
+        pr = v.setdefault("phases", {}).setdefault(pid, {"done": []})
+        pr.setdefault("first", {})[sid] = jid
+        (pr.get("waits") or {}).pop(sid, None)
         core.save_video(name, v)
     return {"job": jid}
+
+
+def run_waiting(name, m=None):
+    for pid, pr in list((core.load_video(name).get("phases") or {}).items()):
+        for sid in list((pr or {}).get("waits") or {}):
+            try:
+                if start_first(name, pid, sid, True).get("waiting"):
+                    return
+            except (KeyError, ValueError) as e:
+                print("first pass %s/%s for %s: %s" % (pid, sid, name, e), file=sys.stderr)
+                with _firsts:
+                    v = core.load_video(name)
+                    if ((v.get("phases", {}).get(pid) or {}).get("waits") or {}).pop(sid, None):
+                        core.save_video(name, v)
+
+
+core.on_job_done.append(run_waiting)
 
 
 def restore(name, jid):
@@ -603,6 +803,13 @@ def action(name, act, args):
             parts = [parts[0], name] + parts[1:]
         if act == "drive" and a.get("no_video"):
             parts.append("--no-video")
+        stage = (core.state(name) or {}).get("stage", "")
+        if act == "rerun-cut" and not stage:
+            raise ValueError("there's no cut to rerun yet: start it on Recording › Start the cut")
+        if act in ("rerun-cut", "rerun-storyboard") and stage in core.BUSY:
+            raise ValueError("the pipeline is %s right now: rerun it once that's done" % stage)
+        if act in ("rerun-cut", "rerun-storyboard"):
+            core.fresh_marks(name, core.PIPELINE_PHASES[0 if act == "rerun-cut" else 1:])
         return yt_argv(*parts), act
     if act == "shorten":
         return yt_argv("shorten", name, *(["--hubspot"] if a.get("hubspot") or core.load_video(name).get("profile") == "hubspot" and not core.load_video(name).get("legacy") else [])), "shorten"
@@ -616,6 +823,11 @@ def action(name, act, args):
             raise ValueError("the preview is being put together already; it shows at the top of this page when it's ready")
         return ([sys.executable, os.path.join(HERE, "scenes.py"), "heygen-quote" if act == "scenes-quote" else "preview", name],
                 "Quote the scenes with HeyGen" if act == "scenes-quote" else "Put the preview together")
+    if act == "scenes-listen":
+        heygen_allowed(name)
+        if any(j["running"] and j["id"] in core._procs and any(k in j.get("label", "") for k in ("Quote the scenes", "Make the scenes", "Hear the scenes", "Put the preview together")) for j in core.jobs(name, 20)):
+            raise ValueError("HeyGen is busy with this video's scenes; wait for it to finish")
+        return [sys.executable, os.path.join(HERE, "scenes.py"), "heygen-listen", name], "Hear the scenes (free voice takes)"
     if act == "scenes-make":
         heygen_allowed(name)
         if any(j["running"] and j["id"] in core._procs and any(k in j.get("label", "") for k in ("Quote the scenes", "Make the scenes", "HeyGen: make")) for j in core.jobs(name, 20)):
@@ -633,17 +845,40 @@ def action(name, act, args):
         os.makedirs(os.path.join(w, "raw"), exist_ok=True)
         return ["open", os.path.join(w, "raw")], "open raw/ in Finder"
     if act in ("start-cut", "start-cut-fast"):
-        return yt_argv("start", name, *(["--fast"] if act.endswith("fast") else [])), "start the cut"
+        g = cut_gate(name)
+        if g["running"]:
+            raise ValueError("the cut is starting already")
+        if g["started"]:
+            raise ValueError("this video's cut has started already: Cut › Approve reruns it")
+        if not g["ready"]:
+            raise ValueError("not ready for the cut: %s" % "; ".join(g["blockers"]))
+        core.fresh_marks(name, core.PIPELINE_PHASES)
+        return yt_argv("start", name, *(["--fast"] if act.endswith("fast") else [])), "Start the cut" + (" (rush)" if act.endswith("fast") else "")
+    if act in ("archive", "unarchive"):
+        arc = core.load_video(name).get("archived")
+        if act == "archive" and arc:
+            raise ValueError("already archived to Drive on %s" % arc.get("at", "?"))
+        if act == "unarchive" and not arc:
+            raise ValueError("this video isn't archived")
+        if act == "archive" and (core.state(name) or {}).get("stage", "") in core.BUSY:
+            raise ValueError("the pipeline is still working on this video: archive it once it's done")
+        if act == "archive" and not core.catalog_status(name):
+            raise ValueError("it isn't published yet, and the upload needs the video and thumbnails here: archive after Record it")
+        return yt_argv("archive", name, "--yes" if act == "archive" else "--restore"), \
+            "Archive the project to Drive" if act == "archive" else "Bring the project back from Drive"
     if act in ("approve-a", "approve-b"):              # a second click (or Next after Approve) must not start the stage twice
         stage = (core.state(name) or {}).get("stage", "")
         if stage != ("awaiting-A" if act == "approve-a" else "awaiting-B"):
             raise ValueError("this isn't waiting for your approval: the pipeline is %s" % (stage or "not started"))
     if act == "approve-a":
         grade = re.sub(r"[^a-z]", "", (a.get("grade") or "blacks").lower()) or "blacks"
-        append_approval(name, "A", "approve %s (grade: %s)%s" % (name, grade, (". " + a["note"]) if a.get("note") else ""))
+        what = "a scenes video: no camera grade" if os.path.isfile(os.path.join(w, "scenes-cut.json")) else "grade: %s" % grade
+        append_approval(name, "A", "approve %s (%s)%s" % (name, what, (". " + a["note"]) if a.get("note") else ""))
+        core.fresh_marks(name, core.PIPELINE_PHASES[1:])
         return yt_argv("run", name, "storyboard"), "approve A: storyboard"
     if act == "approve-b":
         append_approval(name, "B", "approve %s%s" % (name, (". " + a["note"]) if a.get("note") else ""))
+        core.fresh_marks(name, core.PIPELINE_PHASES[2:])
         cmd = shlex.join(yt_argv("run", name, "render")) + " && " + shlex.join(yt_argv("run", name, "youtube"))
         return ["/bin/sh", "-c", cmd], "approve B: render and YouTube"
     if act == "import":
@@ -755,6 +990,8 @@ class Handler(BaseHTTPRequestHandler):
                                  "part": vv.get("part")})
                 sr["videos"] = vids; sr["md"] = open(mdp).read() if os.path.isfile(mdp) else ""
                 return self.send(200, sr)
+            if path == "/api/analytics" or path.startswith("/api/analytics/"):
+                return self.analytics_route(method, path[len("/api/analytics"):].lstrip("/"), qs)
             m = re.match(r"^/api/videos/([^/]+)(?:/(.*))?$", path)
             if not m:
                 return self.send(404, {"error": "not found"})
@@ -767,6 +1004,55 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(400, {"error": str(e)})
         except KeyError as e:
             return self.send(404, {"error": "not found: %s" % e})
+
+    def redirect(self, where):
+        self.send_response(302); self.send_header("Location", where); self.send_header("Content-Length", "0"); self.end_headers()
+
+    def analytics_route(self, method, op, qs):
+        days = (qs.get("days") or ["28"])[0]
+        days = 0 if days in ("0", "all") else max(1, min(3650, int(days)))
+        if method == "GET":
+            if op == "":
+                return self.send(200, analytics.overview(days))
+            m = re.match(r"^(video|series|campaign)/([a-z0-9._-]+)$", op)
+            if m:
+                return self.send(200, analytics.video(m.group(2), days) if m.group(1) == "video" else analytics.group(m.group(1), m.group(2), days))
+            if op == "signin":
+                host = self.headers.get("Host") or "127.0.0.1:%d" % self.server.server_address[1]
+                if not re.match(r"^(127\.0\.0\.1|localhost):\d+$", host):
+                    raise ValueError("sign in from the studio on this Mac")
+                return self.redirect(analytics.signin_url("http://%s/api/analytics/oauth" % host.replace("localhost", "127.0.0.1")))
+            if op == "oauth":
+                err = (qs.get("error") or [""])[0]
+                try:
+                    if err:
+                        raise ValueError("Google sign-in stopped: %s" % err)
+                    analytics.finish_signin((qs.get("code") or [""])[0], (qs.get("state") or [""])[0])
+                    analytics.pull_in_background()
+                    return self.redirect("/#/a?signed-in=1")
+                except ValueError as e:
+                    return self.redirect("/#/a?error=" + quote(str(e)))
+            raise KeyError(op)
+        b = self.body()
+        if op == "pull":
+            analytics.pull_in_background(b.get("name") or None)
+            return self.send(200, {"started": True})
+        if op == "client":
+            analytics.set_client(b.get("json", ""))
+        elif op == "signout":
+            analytics.sign_out()
+        elif op == "campaign":
+            c = analytics.save_campaign(b.get("title", ""), b.get("videos"), b.get("note"), b.get("slug") or None)
+            return self.send(200, c)
+        elif op == "campaign/delete":
+            analytics.delete_campaign(b.get("slug", ""))
+        elif op == "tags":
+            analytics.tag_video(b.get("name", ""), b.get("campaigns") or [])
+        elif op == "manual":
+            analytics.set_manual(b.get("name", ""), b.get("impressions"), b.get("ctr"), b.get("note"))
+        else:
+            raise KeyError(op)
+        return self.send(200, {"ok": True, "auth": analytics.auth_status()})
 
     def video_route(self, method, name, rest, qs):
         if rest == "" and method == "GET":
@@ -790,6 +1076,13 @@ class Handler(BaseHTTPRequestHandler):
         if rest == "phase" and method == "POST":
             b = self.body(); v = core.load_video(name); pid = b.get("phase")
             core.phase(pid)
+            now_in, at = core.current_phase(name, v), core.PHASE_IDS.index
+            if b.get("approve") and at(pid) > at(now_in):
+                raise ValueError("this video is in %s: that comes first" % core.phase(now_in)["title"])
+            if "set" in b:
+                core.phase(b["set"])
+                if b["set"] in core.PIPELINE_PHASES and b["set"] != now_in:
+                    raise ValueError(GATE_TEXT[b["set"]])
             pr = v.setdefault("phases", {}).setdefault(pid, {"done": []})
             if "step" in b:
                 done = set(pr.get("done", []))
@@ -798,10 +1091,10 @@ class Handler(BaseHTTPRequestHandler):
             if b.get("approve"):
                 pr["approved"] = core.now()
                 i = core.PHASE_IDS.index(pid)
-                if i + 1 < len(core.PHASE_IDS):
+                if i + 1 < len(core.PHASE_IDS) and i + 1 > at(now_in):
                     v["phase"] = core.PHASE_IDS[i + 1]
-            if "set" in b:
-                core.phase(b["set"]); v["phase"] = b["set"]
+            if "set" in b and b["set"] not in core.PIPELINE_PHASES:
+                v["phase"] = b["set"]
             core.save_video(name, v)
             return self.send(200, detail(name))
         if rest == "questions":
@@ -950,7 +1243,7 @@ class Handler(BaseHTTPRequestHandler):
             system = fill(open(os.path.join(HERE, "prompts", "chat.md")).read(), {"name": name, "phase_title": ph["title"], "profile": v.get("profile") or "hubspot",
                           "target": "%g" % core.profile_length(v.get("profile"))[0], "max": "%g" % core.profile_length(v.get("profile"))[1]})
             system += step_context(name, step_of(b))
-            argv = claude_argv(text, (["--session-id", sid] if first else ["--resume", sid]) + ["--append-system-prompt", system])
+            argv = claude_argv(text, (["--session-id", sid] if first else ["--resume", sid]) + ["--append-system-prompt", system], needs=False)
             jid = core.start_job(name, "chat", argv, label="chat")
             msgs = core._read(chat_path(name), []) or []
             msgs += [{"role": "dennis", "text": text, "at": core.now()}, {"role": "claude", "text": "", "job": jid, "at": core.now()}]
@@ -987,6 +1280,14 @@ class Handler(BaseHTTPRequestHandler):
         b = self.body()
         if op == "":
             scenes.set_who(name, b.get("key", ""), b.get("who", ""))
+            if b.get("who") in ("avatar", "voice") and needs_voiceover(name):
+                voiceover_soon(name)
+        elif op == "screen":
+            scenes.set_screen(name, b.get("key", ""), b.get("screen", ""))
+        elif op == "wait":
+            scenes.set_wait(name, b.get("key", ""), b.get("until", ""), b.get("why", ""))
+        elif op == "record":
+            return {"job": start_recording(name, b.get("key") or "")}
         elif op == "attach":
             scenes.attach(name, b.get("scene", ""), b.get("file", ""), b.get("note"))
         elif op == "says":
@@ -1066,5 +1367,6 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("--port", type=int, default=int(os.environ.get("STUDIO_PORT", "4040")))
     a = ap.parse_args()
     s = make_server(a.port)
+    threading.Thread(target=analytics.autopull_loop, daemon=True).start()     # YouTube and Bitly numbers, once a day
     print("studio on http://127.0.0.1:%d (videos: %s)" % (a.port, core.videos_dir()), flush=True)
     s.serve_forever()

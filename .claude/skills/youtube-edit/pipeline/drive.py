@@ -20,6 +20,7 @@ import argparse, glob, json, os, re, shutil, sys, time
 ap = argparse.ArgumentParser()
 ap.add_argument("project"); ap.add_argument("--dry-run", action="store_true"); ap.add_argument("--month", default="")
 ap.add_argument("--no-video", action="store_true", help="leave the video out (the published one is already in Drive under another name)")
+ap.add_argument("--where", action="store_true", help="print the Drive folder this video goes to, and stop (archive.py uses it)")
 a = ap.parse_args()
 W = os.path.abspath(a.project.rstrip("/")); NAME = os.path.basename(W); Y = os.path.join(W, "youtube")
 SK = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -71,6 +72,8 @@ if not mname:
     mname = "%02d_%s" % (mon, time.strftime("%B", time.strptime(str(mon), "%m")))
 series = (dcfg.get("series") or {}).get(meta.get("campaign") or "", "")
 dest = os.path.join(ydir, mname, series) if series else os.path.join(ydir, mname)
+if a.where:
+    print(dest); sys.exit(0)
 
 # ---- the files ------------------------------------------------------------------------------------------------------
 files = []                                                  # (source, name in Drive, is the video)

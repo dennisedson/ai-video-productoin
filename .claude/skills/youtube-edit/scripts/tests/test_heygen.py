@@ -236,6 +236,22 @@ class HeyGenFlow(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(self.v, out["line"]["file"])))
 
     @needs_ffmpeg
+    def test_listen_is_a_free_voice_take_in_the_avatars_voice(self):
+        self.hg("use", "demo", "--mode", "avatar", "--avatar", "Dennis Edson")
+        self.hg("say", "demo", "An avatar line to hear first.")
+        rc, out, r = self.hg("listen", "demo", "h1", "--json")
+        self.assertEqual(rc, 0, r.stdout + r.stderr)
+        li = out["line"]["listen"]
+        self.assertEqual((li["voice"], li["model"], li["credits_used"]), ("lv1", "heygen-voice-1-turbo-free", 0))
+        self.assertEqual(out["line"]["status"], "draft")              # still quoted: the real clip is made as before
+        self.assertTrue(os.path.exists(os.path.join(self.v, li["file"])))
+        body = load(os.path.join(self.v, "heygen", "h1.listen.request.json"))
+        self.assertEqual((body["voice_id"], body["model"]), ("lv1", "heygen-voice-1-turbo-free"))
+        rc, out, r = self.hg("listen", "demo", "h1", "--json")
+        self.assertEqual(rc, 0)
+        self.assertEqual(sum(1 for x in open(self.log) if '"tts"' in x), 1)
+
+    @needs_ffmpeg
     def test_a_make_keeps_what_was_written_meanwhile(self):
         import threading
         self.hg("use", "demo", "--mode", "avatar", "--engine", "avatar_v")

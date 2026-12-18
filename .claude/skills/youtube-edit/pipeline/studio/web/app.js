@@ -37,7 +37,10 @@ function md(src) {
         break;
       }
       if (m && ind(m[1]) > base && items.length) { items[items.length - 1] += list(); continue; }
-      if (m && ind(m[1]) === base && /\d/.test(m[2]) === ord) { items.push(inline(m[3])); i++; continue; }
+      if (m && ind(m[1]) === base && /\d/.test(m[2]) === ord) {
+        const t = m[3].match(/^\[( |x)\] +(.*)$/i);          // "- [ ] ..." a checklist item, ticked here as you go
+        items.push(t ? `<label class="todo"><input type="checkbox"${t[1].trim() ? " checked" : ""}> ${inline(t[2])}</label>` : inline(m[3])); i++; continue;
+      }
       if (!m && ind(l.match(/^\s*/)[0]) > base && items.length) { items[items.length - 1] += " " + inline(l.trim()); i++; continue; }
       break;
     }
@@ -50,7 +53,7 @@ function md(src) {
   while (i < lines.length) {
     const l = lines[i];
     if (/^```/.test(l)) { const lab = l.replace(/^```/, "").trim(); const buf = []; i++; while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]); i++;
-      out.push((lab ? `<div class="small muted">${esc(lab)}</div>` : "") + `<pre><code>${esc(buf.join("\n"))}</code></pre>`); continue; }
+      out.push((lab ? `<div class="small muted">${esc(lab)}</div>` : "") + `<div class="copybox"><button type="button" class="copy" title="Copy this box">Copy</button><pre><code>${esc(buf.join("\n"))}</code></pre></div>`); continue; }
     if (/^#{1,4} /.test(l)) { const n = l.match(/^#+/)[0].length; out.push(`<h${n + 1}>${inline(l.replace(/^#+ /, ""))}</h${n + 1}>`); i++; continue; }
     if (/^\s*>/.test(l)) { const buf = []; while (i < lines.length && /^\s*>/.test(lines[i])) buf.push(lines[i++].replace(/^\s*> ?/, "")); out.push(`<blockquote>${inline(buf.join(" "))}</blockquote>`); continue; }
     if (/^\|/.test(l)) { const rows = []; while (i < lines.length && /^\|/.test(lines[i])) rows.push(lines[i++]);
@@ -66,6 +69,17 @@ function md(src) {
   return out.join("\n");
 }
 
+// Every box in a rendered document copies as it is (YOUTUBE.md's title, description, tags, the script's copy blocks).
+document.addEventListener("click", async ev => {
+  const b = ev.target.closest(".copybox > .copy");
+  if (!b) return;
+  const text = b.parentElement.querySelector("code").textContent;
+  try { await navigator.clipboard.writeText(text); }
+  catch (e) { const ta = document.createElement("textarea"); ta.value = text; document.body.append(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
+  b.textContent = "Copied"; b.classList.add("done");
+  setTimeout(() => { b.textContent = "Copy"; b.classList.remove("done"); }, 1400);
+});
+
 // ---- router -----------------------------------------------------------------------------------------------------
 let PH = [], editors = [];
 const leaving = [], onLeave = fn => leaving.push(fn);
@@ -74,8 +88,11 @@ async function route() {
   clearTimers();
   while (leaving.length) { try { leaving.pop()(); } catch (e) { } }
   await flushSaves(); editors = [];
-  const h = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
+  const [hp, hq] = location.hash.replace(/^#\/?/, "").split("?");
+  const h = hp.split("/").map(decodeURIComponent);
+  document.querySelector("#nav-an")?.classList.toggle("on", h[0] === "a");
   try {
+    if (h[0] === "a") return await analyticsPage(h, new URLSearchParams(hq || ""));
     if (h[0] === "s" && h[1]) return await seriesPage(h[1]);
     if (h[0] === "v" && h[1]) return h[2] === "review" ? await videoPage(h[1], "", "", h[3] || "B") : await videoPage(h[1], h[2], h[3]);
     return await board();
@@ -108,9 +125,9 @@ async function board() {
       <select id="sfilter" style="max-width:320px"><option value="">Every video</option>${series.map(x => `<option ${x.title === boardSeries ? "selected" : ""}>${esc(x.title)}</option>`).join("")}</select>
       ${series.map(x => `<a class="pill" href="#/s/${x.slug}">${esc(x.title)}</a>`).join(" ")}<span style="flex:1"></span></div>
     <div class="board">${phases.map(p => `<section class="col"><h3><span>${esc(p.title)}</span><span>${byPhase[p.id].length || ""}</span></h3>
-    ${byPhase[p.id].map(v => `<a class="card ${v.waiting_on.startsWith("you") ? "you" : ""}" href="#/v/${encodeURIComponent(v.name)}">
-      <div class="t">${esc(v.title)} ${v.open_questions ? `<span class="badge">${v.open_questions}</span>` : ""}</div>
-      <div class="small muted">${esc(v.name)} ${lenBadge(v.minutes)}</div>
+    ${byPhase[p.id].map(v => `<a class="card ${v.waiting_on.startsWith("you") || v.needs_you ? "you" : ""}" href="#/v/${encodeURIComponent(v.name)}">
+      <div class="t">${esc(v.title)} ${v.needs_you ? `<span class="badge" title="${v.needs_you} thing${v.needs_you === 1 ? "" : "s"} waiting on you">${v.needs_you}</span>` : ""}</div>
+      <div class="small muted">${esc(v.name)} ${lenBadge(v.minutes)}${v.archived ? ' <span class="pill">archived</span>' : ""}</div>
       ${v.cost && (v.cost.credits || v.cost.claude_usd) ? `<div class="small muted cost-line">${esc(boardCost(v.cost))}</div>` : ""}
       ${(v.series || []).length ? `<div class="small">${v.series.map(x => `<span class="pill">${esc(x)}</span>`).join(" ")}</div>` : ""}
       <div class="w">Waiting on ${esc(v.waiting_on)}</div></a>`).join("")}</section>`).join("")}</div>`;
@@ -147,6 +164,7 @@ const ACTION_LABELS = {
   "start-cut-fast": "Start the cut (rush)", "approve-a": "Approve the cut", "rerun-cut": "Rerun the cut stage",
   "approve-b": "Approve the storyboard", "rerun-storyboard": "Rerun the storyboard stage", import: "Import the render",
   youtube: "Rebuild the YouTube package", shorten: "Shorten links", thumb: "Redraw thumbnails", drive: "Copy to Drive",
+  archive: "Archive the project to Drive", unarchive: "Bring the project back from Drive",
   "scenes-quote": "Quote the scenes with HeyGen", "scenes-preview": "Put the preview together",
 };
 const STAGES = {
@@ -164,7 +182,10 @@ const slugOf = x => String(x).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(
 const pIdx = (d, id) => d.phases.findIndex(x => x.id === id);
 const stepsOf = (d, p) => p.steps.filter(s => (!s.profile || s.profile === d.video.profile) && (!s.route || s.route === (d.route || "record")));
 const allSteps = d => d.phases.flatMap(p => stepsOf(d, p).map(s => [p, s]));
-const isDone = (d, p, s) => pIdx(d, p.id) < pIdx(d, d.phase) || ((d.progress[p.id] || {}).done || []).includes(s.id);
+const derivedOf = (d, p, s) => (d.derived || {})[`${p.id}/${s.id}`];
+const isDone = (d, p, s) => pIdx(d, p.id) < pIdx(d, d.phase) || (derivedOf(d, p, s) !== undefined ? derivedOf(d, p, s) : ((d.progress[p.id] || {}).done || []).includes(s.id));
+const gateStep = t => (t.actions || []).includes("start-cut");
+const cap1 = x => String(x || "").replace(/^./, c => c.toUpperCase());
 const openStep = (d, p) => { const ss = stepsOf(d, p); return p.id === d.phase ? ss.find(s => !isDone(d, p, s)) || ss[ss.length - 1] : ss[0]; };
 const stageText = st => STAGES[st] || st;
 function toolsOf(d, p, s) {
@@ -196,8 +217,10 @@ async function videoPage(name, pid, sid, review) {
   const past = pIdx(d, p.id) < pIdx(d, d.phase), done = isDone(d, p, s), cp = d.phases[pIdx(d, d.phase)] || p;
   const act = (t.actions || []).find(a => a === "approve-a" || a === "approve-b");
   const clicked = act && approving[`${name}/${act}`] && Date.now() - approving[`${name}/${act}`] < 15 * 60000;
+  const g = d.cut_gate || {}, gate = gateStep(t) && p.id === d.phase && !g.started;
   const go = t.approve && p.id === d.phase && !(d.progress[p.id] || {}).approved ? ["approve", t.title]
-    : act && d.stage === (act === "approve-a" ? "awaiting-A" : "awaiting-B") ? (clicked ? ["started", "Approved, starting"] : ["act", ACTION_LABELS[act]]) : null;
+    : act && d.stage === (act === "approve-a" ? "awaiting-A" : "awaiting-B") ? (clicked ? ["started", "Approved, starting"] : ["act", ACTION_LABELS[act]])
+    : gate ? (g.running ? ["started", "Starting the cut"] : g.ready ? ["cut", "Start the cut"] : ["wait", "Start the cut", cap1((g.blockers || [])[0] || "not ready yet")]) : null;
   const mine = d.jobs.filter(j => j.phase === p.id && j.step === s.id);
   const fs = (d.first || {})[`${p.id}/${s.id}`] || {}, locked = !!fs.running || !!(fs.fix && fs.fix.running) || mine.some(j => j.running);
   const say = x => esc(String(x || "").replace(/<this video's name>|<name>/g, name));
@@ -208,11 +231,11 @@ async function videoPage(name, pid, sid, review) {
     <section class="step">
       <div class="step-head">
         <div class="eyebrow"><span>${esc(p.title)} · step ${k + 1} of ${ss.length}</span>${p.where === "home" ? '<span class="pill">home Mac</span>' : ""}
-          ${past || t.approve || act ? "" : `<label class="donebox"><input type="checkbox" id="step-done" ${done ? "checked" : ""}> Done</label>`}</div>
+          ${past || t.approve || act || gateStep(t) || derivedOf(d, p, s) !== undefined ? "" : `<label class="donebox"><input type="checkbox" id="step-done" ${done ? "checked" : ""}> Done</label>`}</div>
         <h1>${esc(s.title)}</h1>
         <p class="lead">${say(s.instructions)}</p>
         ${k === 0 && p.goal ? `<p class="goal"><span>The stage</span>${esc(p.goal)}</p>` : ""}
-        ${p.id !== d.phase ? `<p class="elsewhere small">This video is in <b>${esc(cp.title)}</b>. <a href="${vurl(name, d.phase)}">Go there</a> or <button class="linkbtn" data-setphase>move it to ${esc(p.short || p.title)}</button>.</p>` : ""}
+        ${p.id !== d.phase ? elsewhereHtml(d, p, cp) : ""}
       </div>
       <div class="tools">${s.first ? firstHtml(s.first, fs) : ""}${toolsHtml(d, p, t, go)}</div>
       ${t.review ? "" : `<div class="runs"><h3>Runs on this step</h3><div id="jobs"></div></div>`}
@@ -226,7 +249,7 @@ async function videoPage(name, pid, sid, review) {
   bindTools(name, d, p, s, t, locked);
   bindFirst(name, p, s, fs);
   bindAsks(name, t);
-  bindBar(name, p, s, t, all[at + 1], done || past);
+  bindBar(name, p, s, t, all[at + 1], done || past, d);
   bindDrawer();
   if (t.review) reviewUI($("#review"), name, t.review, d, mine);
   else renderJobs($("#jobs"), name, mine, refreshAfter(t));
@@ -234,7 +257,7 @@ async function videoPage(name, pid, sid, review) {
   measure();
   if (keep != null) { window.scrollTo(0, keep); setTimeout(() => { app.style.minHeight = ""; }, 1500); }
   else { app.style.minHeight = ""; window.scrollTo(0, 0); lastStep = url; }
-  watchVideo(name, d);
+  watchVideo(name, d, p);
   tickWorking(d);
   const came = arriving === "*" || arriving === url; arriving = "";
   if (came && s.first && fs.auto) autoFirst(name, p, s);
@@ -258,8 +281,10 @@ function checkHtml(f, st) {
 function firstHtml(f, st) {
   if (f.fix && st.job && !(st.exit != null && st.exit !== 0) && (st.running || st.reply)) return checkHtml(f, st);
   const act = f.action && esc(ACTION_LABELS[f.action] || f.action), failed = st.exit != null && st.exit !== 0;
+  if (f.quiet && !st.running && !st.waiting && !failed) return "";
   const check = !act && !(f.writes || []).length && !(f.adds || []).length;
   const body = st.running ? `<b>${act ? act + "…" : check ? "Claude is going first…" : "Claude is taking the first pass…"}</b><span class="small muted">${check ? "Its reply shows under Runs on this step." : `This step's documents unlock when it's done${act ? "" : "; then it's yours to refine"}.`}</span>`
+    : st.waiting ? `<span>${act || "Claude's first pass"} starts on its own when “${esc(st.waiting)}” is done, so it works from what that run leaves.</span><span style="flex:1"></span><button class="btn small" data-first-go>Start it now</button>`
     : st.job && st.auto && f.stale_from ? `<span>Out of date: ${esc(f.stale_from)} changed since.</span><span style="flex:1"></span><button class="btn small primary" data-first-go>Rebuild</button>`
     : st.job ? `<span>${failed ? `${act || "Claude's first pass"} stopped (exit ${esc(st.exit)}): its log is under Runs.` : act ? act + ": done" : check ? (st.reply ? "Claude went first:" : "Claude went first; its reply is under Runs on this step.") : "Claude took the first pass; refine what you like."}
         <span class="muted small">${esc(st.started || "")}</span></span><span style="flex:1"></span>
@@ -302,6 +327,7 @@ function bindFirst(name, p, s, st) {
 async function autoFirst(name, p, s) {
   const r = await api(`/api/videos/${encodeURIComponent(name)}/first`, { method: "POST", body: { phase: p.id, step: s.id, auto: true } }).catch(() => null);
   if (r && r.job) { toast(s.first.action ? `${ACTION_LABELS[s.first.action] || s.first.action}: started` : "Claude is taking the first pass"); route(); }
+  else if (r && r.waiting) { toast(`Claude goes first here when “${r.waiting}” is done`); route(); }
 }
 
 function workingHtml(d) {
@@ -333,15 +359,27 @@ function tickWorking(d) {
   tick(); timers.push(setInterval(tick, 1000));
   app.querySelectorAll("[data-wlog]").forEach(b => b.onclick = () => setDrawer("runs"));
 }
-function watchVideo(name, d) {
-  const sig = x => JSON.stringify([x.phase, x.stage, x.raw, x.questions.map(q => [q.id, q.answer, q.sent]), x.pending_answers, x.split && x.split.status, x.progress, x.reviews, x.route, x.scenes, x.make, (x.working || []).map(w => w.id)]);
-  const was = sig(d);
+function watchVideo(name, d, p) {
+  const sig = x => JSON.stringify([x.phase, x.stage, x.raw, x.questions.map(q => [q.id, q.answer, q.sent]), x.pending_answers, x.split && x.split.status, x.progress, x.reviews, x.route, x.scenes, x.make, (x.working || []).map(w => w.id),
+    x.cut_gate && [x.cut_gate.ready, x.cut_gate.started, x.cut_gate.running, x.cut_gate.blockers]]);
+  const was = sig(d), mine = p.id === d.phase;
   timers.push(setInterval(async () => {
     if (document.hidden) return;
     const x = await api(`/api/videos/${encodeURIComponent(name)}`).catch(() => null);
     if (!x || sig(x) === was) return;
-    if (busy()) stale(); else route();
+    const on = mine && pIdx(x, x.phase) > pIdx(x, p.id), sb = $("#stale");
+    if (on && sb) { sb.dataset.go = vurl(name); sb.textContent = `Moved on to ${(x.phases[pIdx(x, x.phase)] || {}).short || x.phase} ›`; }
+    if (busy()) stale(); else if (on) location.hash = vurl(name); else route();
   }, 8000));
+}
+async function goWith(name, from, at) {
+  for (let k = 0; k < 15; k++) {
+    const x = await api(`/api/videos/${encodeURIComponent(name)}`).catch(() => null);
+    if (location.hash !== at) return;
+    if (x && pIdx(x, x.phase) > pIdx(x, from)) { arriving = "*"; location.hash = vurl(name); return; }
+    await new Promise(r => setTimeout(r, 1000));
+  }
+  route();
 }
 
 function vheadHtml(d) {
@@ -352,11 +390,12 @@ function vheadHtml(d) {
       <button class="btn small" id="edit-series">Series…</button>
       ${d.length.minutes != null ? lenBadge(d.length.minutes, d.length.target, d.length.max) : ""}
       ${d.cost ? `<button class="pill cost" id="cost-pill" title="What this video has spent: the breakdown">${esc(costLine(d.cost))}</button>` : ""}
+      ${v.archived ? `<span class="pill" title="${esc(v.archived.folder + "/" + v.archived.zip)}">Archived to Drive</span>` : ""}
       <button class="btn small danger" id="del-video">Delete…</button></div></div>`;
 }
 function bindVhead(name, d) {
   const v = d.video;
-  $("#stale").onclick = () => route();
+  $("#stale").onclick = e => e.currentTarget.dataset.go ? (location.hash = e.currentTarget.dataset.go) : route();
   $("#cost-pill")?.addEventListener("click", () => setDrawer(drawerTab === "cost" ? "" : "cost"));
   $("#edit-series").onclick = () => editSeries(name, v.series || [], d.all_series || []);
   $("#del-video").onclick = () => {
@@ -373,6 +412,21 @@ function bindVhead(name, d) {
       catch (e) { toast(e.message); }
     };
   };
+}
+
+const MOVES_ON = { ideation: "it moves on when you approve the brief", script: "it moves on when you approve the script",
+  packaging: "Next from its last step moves it on", publish: "it moves on to Results once you record it as live (Record it)" };
+function aheadWhy(d) {
+  if (MOVES_ON[d.phase]) return MOVES_ON[d.phase];
+  if (d.phase === "recording") return (d.cut_gate || {}).failed ? "its cut stopped, and Start the cut says why" : "it moves on to Cut when the cut starts (Start the cut)";
+  if (d.stage === "awaiting-A") return "it moves on when you approve the cut";
+  if (d.stage === "awaiting-B") return "it moves on when you approve the storyboard";
+  return ["cut", "storyboard", "render"].includes(d.phase) && d.stage ? `the pipeline is ${stageText(d.stage)}` : "";
+}
+function elsewhereHtml(d, p, cp) {
+  const ahead = pIdx(d, p.id) > pIdx(d, d.phase), why = ahead ? aheadWhy(d) : "";
+  return `<p class="elsewhere small">This video is in <b>${esc(cp.title)}</b>${why ? `: ${esc(why)}` : ""}. <a href="${vurl(d.video.name, d.phase)}">Go there</a>${ahead && d.can_move === p.id
+    ? ` or <button class="linkbtn" data-setphase>move it on to ${esc(p.short || p.title)}</button>` : ""}.</p>`;
 }
 
 function noticesHtml(d, t) {
@@ -406,6 +460,7 @@ function panelHtml(d, x) {
   if (x === "scenes") return scenesHtml(d);
   if (x === "storyboard") return storyboardHtml(d);
   if (x === "make") return makeHtml(d);
+  if (x === "start") return startPanelHtml(d);
   if (x === "cost") return costPanelHtml(d);
   if (x === "length") return `<div class="panel" id="lenp">${lenLine(d, d.length.minutes)}</div>`;
   if (x === "thumbs") {
@@ -413,6 +468,24 @@ function panelHtml(d, x) {
     return `<div class="panel"><h2>The thumbnails now</h2>${th.length ? `<div class="thumbs">${th.map(f => `<img src="${media(name, f)}" alt="${esc(f)}">`).join("")}</div>` : '<p class="muted small">None yet: redraw them below.</p>'}</div>`;
   }
   return "";
+}
+function startPanelHtml(d) {
+  const g = d.cut_gate, name = d.video.name;
+  if (!g) return "";
+  const cp = d.phases[pIdx(d, d.phase)] || {};
+  if (g.started) return `<div class="panel cutgate"><p style="margin:0">The cut has started: the video is in <b>${esc(cp.title || d.phase)}</b>${d.stage ? `, and the pipeline is ${esc(stageText(d.stage))}` : ""}. <a href="${vurl(name, d.phase)}">Go there</a>.</p></div>`;
+  const sc = g.route === "scenes";
+  const head = sc ? (g.ready ? `Every scene is made: ${esc(g.summary)}.` : `${esc(cap1(g.summary))} so far.`) : g.ready ? `In raw/: ${esc(g.summary)}.` : "Nothing in raw/ yet.";
+  const what = sc ? "Claude transcribes each line, plans what's on screen under every sentence from your takes (the skill's scenes route), and builds the cut at 1080p with its review. It runs in the background, and its cost shows in the Cost pill."
+    : "The cut stage runs in the background: the transcript, the paper cut and the camera check, then Claude for the judgment calls and the review.";
+  return `<div class="panel cutgate"><h2>${g.ready ? "Ready for the cut" : "Before the cut"}</h2><p style="margin-top:0">${head}</p>
+    ${g.failed ? `<div class="hg-err small">The last try stopped: ${esc(g.failed.replace(/^cut:\s*/, ""))}.${sc && /talking-head/.test(g.failed) ? " That was the camera cut, which a scenes video doesn't use: the cut that starts here is built from your scenes." : ""} ${g.ready ? "Start it again when you're ready." : "Fix what's below first."}</div>` : ""}
+    ${(g.blockers || []).map(x => `<div class="hg-warn small">${esc(cap1(x))}.</div>`).join("")}
+    ${(g.warnings || []).map(x => `<div class="small muted">${esc(cap1(x))}.</div>`).join("")}
+    ${sc && !g.ready ? `<p class="small"><a href="${vurl(name, "recording", "make")}">Go to Make it ›</a></p>` : ""}
+    ${sc && (g.blockers || []).some(x => /\(Me\)/.test(x)) ? `<div class="go"><span class="small muted">Recording yourself instead? Put the camera file in raw/ and the cut takes the camera route.</span><button class="btn small" data-act="finder-raw">Open raw/ in Finder</button></div>` : ""}
+    <p class="small muted">${what} The video moves on to Cut, and a notification comes when Checkpoint A is ready to watch.</p>
+    ${sc ? "" : `<div class="go"><button class="btn small" data-act="finder-raw">Open raw/ in Finder</button>${d.raw.length ? `<span class="small muted">${d.raw.map(esc).join(", ")}</span>` : ""}</div>`}</div>`;
 }
 const lenLine = (d, m) => m == null ? '<span class="muted small">No length yet: it comes from the read-aloud lines in SCRIPT.md (150 words a minute, 45 s a demo beat).</span>'
   : `${lenBadge(m, d.length.target, d.length.max)} <span class="small muted">${d.length.source === "cut" ? "the cut" : "estimated from SCRIPT.md"} · target under ${d.length.target} min, never over ${d.length.max}</span>`;
@@ -431,6 +504,11 @@ const mclock = t => t == null ? "" : `${Math.floor(t / 60)}:${String(Math.floor(
 const clockOf = t => new Date(t * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const isVid = f => /\.(mp4|mov|m4v|webm|mkv)$/i.test(f), isImg = f => /\.(png|jpe?g|gif|webp)$/i.test(f), base1 = f => String(f).split("/").pop();
 const whoHtml = (cur, key) => `<div class="seg">${["me", "avatar", "voice"].map(w => `<button class="${cur === w ? "sel" : ""}" data-who="${w}" data-scene="${esc(key)}">${WHO_LABEL[w]}</button>`).join("")}</div>`;
+const SCREEN_LABEL = { me: "Me", claude: "Claude" };
+const screenHtml = (cur, key) => `<div class="seg">${["me", "claude"].map(w => `<button class="${cur === w ? "sel" : ""}" data-screen="${w}" data-scene="${esc(key)}">${SCREEN_LABEL[w]}</button>`).join("")}</div>`;
+const waitDay = u => { const d = new Date(u + "T12:00:00"); return isNaN(d) ? u : d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }); };
+const hasScreens = s => s.kind === "demo" || s.who === "voice";
+const recordingNow = d => (d.working || []).some(w => /^Record the screens/.test(w.label || ""));
 function sceneFileHtml(name, key, f) {
   return `<div class="sfile" data-file="${esc(f.file)}" data-scene="${esc(key)}">
     ${isImg(f.file) ? `<img src="${media(name, f.file)}" alt="">` : `<span class="sthumb">${isVid(f.file) ? "▶" : "≡"}</span>`}
@@ -443,37 +521,57 @@ function scenesHtml(d) {
   const b = d.scenes || { scenes: [] }, name = d.video.name;
   if (!b.scenes.length) return '<div class="panel muted">No scenes yet: they come from the read-aloud lines and demo beats in SCRIPT.md.</div>';
   const vids = (d.materials.files || []).filter(f => isVid(f.file)), same = b.scenes.every(s => s.who === b.who);
+  const screened = b.scenes.filter(hasScreens), sameScreen = screened.every(s => s.screen === (b.screen || "me"));
+  const todo = screened.filter(s => s.screen === "claude" && !s.recorded && !s.wait), rec = recordingNow(d), files = b.mode !== "demo";
+  const held = screened.filter(s => s.screen === "claude" && !s.recorded && s.wait);
+  const heldText = held.length ? ` ${held.length === 1 ? "Scene" : "Scenes"} ${held.map(s => s.n).join(", ")} ${held.length === 1 ? "waits" : "wait"}${(u => u ? ` until ${waitDay(u)}` : "")(held.map(s => s.wait.until).filter(Boolean).sort()[0])}: ${esc(held[0].wait.why || "not ready yet")}.` : "";
+  const recBar = !files || !screened.some(s => s.screen === "claude") ? "" : `<div class="panel srec go">${rec
+    ? '<span class="small"><b>Claude is recording the screens</b> in the demo Chrome window. Keep your mouse off it; when it needs you to sign in or click Allow, a question shows here.</span>'
+    : todo.length ? `<button class="btn primary" data-record-all>Record with Claude</button><span class="small muted">${todo.length} scene${todo.length === 1 ? "" : "s"} to record: ${todo.map(s => s.n).join(", ")}. Claude opens its own Chrome window, records each take and adds it to the scene; sign-ins and Allow clicks stay yours.${heldText}</span>`
+    : held.length ? `<span class="small muted">Nothing to record yet.${heldText} They come back here on their day, or use Record now on a scene.</span>`
+    : '<span class="small muted">Every scene set to Claude has a take of Claude\'s. Remove a take to record it again, or use Record again on a scene.</span>'}</div>`;
   const demo = b.mode !== "demo" ? "" : `<div class="panel sdemo">${b.demo
     ? `<div class="go"><span class="who">Full demo</span><a href="${media(name, b.demo.file)}" target="_blank" rel="noopener">${esc(base1(b.demo.file))}</a><span style="flex:1"></span><button class="btn small" data-demo-remove>Remove</button></div>
        <input class="demo-note" placeholder="What it is, and what you want from it" value="${esc(b.demo.note || "")}" autocomplete="off">`
     : `<div class="dropzone" data-demo-drop>Drop the full demo video here, or <label class="linklike">choose a file<input type="file" accept="video/*" hidden data-demo-file></label></div>
        ${vids.length ? `<div class="go" style="margin-top:8px"><span class="small muted">Or use one from Materials:</span>${vids.map(f => `<button class="btn small" data-demo-use="${esc(f.path)}">${esc(f.file)}</button>`).join("")}</div>` : ""}`}
-    <p class="small muted" style="margin:8px 0 0">On the next step, Claude matches its parts to the scenes and shows them as a storyboard.</p></div>`;
+    <p class="small muted" style="margin:8px 0 0">On the next step, Check the footage, Claude matches its parts to the scenes and shows frames from each.</p></div>`;
   return `<div class="sboard"><div class="go sb-top"><div class="seg">${[["files", "Add files to each scene"], ["demo", "One full demo video"]].map(([m, l]) => `<button class="${b.mode === m ? "sel" : ""}" data-mode="${m}">${l}</button>`).join("")}</div>
-      <span style="flex:1"></span><span class="small muted">Who says every scene</span>${whoHtml(same ? b.who : "", "*")}</div>
-    ${demo}<div class="scards">${b.scenes.map(s => `<div class="panel scard ${s.kind}" data-scene-card="${esc(s.key)}">
+      <span style="flex:1"></span><span class="small muted">Who says every scene</span>${whoHtml(same ? b.who : "", "*")}
+      ${files && screened.length ? `<span class="small muted">Who records the screens</span>${screenHtml(sameScreen ? b.screen || "me" : "", "*")}` : ""}</div>
+    ${demo}${recBar}<div class="scards">${b.scenes.map(s => `<div class="panel scard ${s.kind}" data-scene-card="${esc(s.key)}">
       <div class="scard-h"><span>${s.n} · ${esc(s.section)}</span><span class="pill">${s.kind}</span></div>
       <p class="stext" title="${esc(s.text)}">${esc(s.text.length > 240 ? s.text.slice(0, 240) + "…" : s.text)}</p>
-      ${whoHtml(s.who, s.key)}${s.need ? `<div class="small sneed"><span class="muted">Needs:</span> ${esc(s.need)}</div>` : ""}
+      ${whoHtml(s.who, s.key)}
+      ${files && hasScreens(s) ? `<div class="go sscreen"><span class="small muted">Screens by</span>${screenHtml(s.screen, s.key)}${s.screen === "claude"
+        ? `<span class="small ${s.recorded ? "" : "muted"}">${s.recorded ? `${s.recorded} take${s.recorded === 1 ? "" : "s"} by Claude` : s.wait ? `Waits${s.wait.until ? ` until ${waitDay(s.wait.until)}` : ""}${s.wait.why ? `: ${esc(s.wait.why)}` : ""}` : "Claude records it"}</span>${rec ? "" : `<button class="btn small" data-record-one="${esc(s.key)}">${s.recorded ? "Record again" : s.wait ? "Record now" : "Record this one"}</button>`}${s.recorded ? "" : s.wait ? `<button class="btn small" data-wait-clear="${esc(s.key)}" title="Put it back in Record with Claude">Don't wait</button>` : `<button class="btn small" data-wait="${esc(s.key)}" title="Keep it out of Record with Claude until a day, like a scheduled run's">Not yet…</button>`}` : ""}</div>` : ""}
+      ${s.need ? `<div class="small sneed"><span class="muted">Needs:</span> ${esc(s.need)}</div>` : ""}
       ${s.kind === "demo" && s.who !== "me" ? `<label class="ssays-l">What your ${s.who} says here</label><textarea class="ssays" data-says="${esc(s.key)}" rows="3" placeholder="Claude writes this on its first pass, in your voice">${esc(s.says || "")}</textarea>` : ""}
       ${(s.files || []).map(f => sceneFileHtml(name, s.key, f)).join("")}
       <div class="sdrop small"><label class="linklike">+ Add screens<input type="file" multiple hidden data-scene-file="${esc(s.key)}"></label> <span class="muted">or drop them on the card</span></div>
     </div>`).join("")}</div></div>`;
 }
+const isPlaceholder = f => /^scenes\/placeholders\//.test(f.file || "");
+function missingAsset(s, b) {
+  if (!hasScreens(s)) return false;                         // Dennis or his avatar on camera: nothing to add
+  return !s.match && !(s.files || []).some(f => !isPlaceholder(f));   // only a placeholder card, or nothing
+}
 function storyboardHtml(d) {
   const b = d.scenes || { scenes: [] }, name = d.video.name;
   if (!b.scenes.length) return "";
   const tile = s => {
+    const miss = missingAsset(s, b);
     const fr = (s.frames || []).slice(0, 2), from = s.match ? `${esc(base1(s.match.file))} ${mclock(s.match.from)}–${mclock(s.match.to)}` : (s.files || []).map(f => esc(base1(f.file))).join(", ");
-    return `<div class="stile"><div class="sframes${fr.length > 1 ? " two" : ""}">${fr.length ? fr.map(f => `<img src="${media(name, f)}" alt="">`).join("")
+    return `<div class="stile${miss ? " missing" : ""}"${miss ? ` title="Missing: ${esc(s.need || "its footage")}"` : ""}>${miss ? `<div class="smiss small">Missing: ${esc(s.need || "its footage")}</div>` : ""}<div class="sframes${fr.length > 1 ? " two" : ""}">${fr.length ? fr.map(f => `<img src="${media(name, f)}" alt="">`).join("")
         : `<div class="snone">${s.who === "avatar" ? "Your avatar on camera" : s.who === "voice" ? "Your voice, over the screen" : "No footage yet"}</div>`}</div>
       <div class="small"><b>${s.n}</b> · ${esc(s.section)} <span class="pill">${WHO_LABEL[s.who]}</span></div>
       ${s.who !== "me" && s.says ? `<div class="small ssaid">“${esc(s.says.length > 140 ? s.says.slice(0, 140) + "…" : s.says)}”</div>` : ""}
       ${from ? `<div class="small muted">${from}</div>` : ""}${s.match && s.match.why ? `<div class="small">${esc(s.match.why)}</div>` : ""}</div>`;
   };
-  return `<div class="panel"><div class="stiles">${b.scenes.map(tile).join("")}</div>
-    <div class="go" style="margin-top:14px">${b.approved ? `<span class="small">You approved it ${esc(b.approved)}.</span><button class="btn small" data-sb-unapprove>Take the approval back</button>`
-      : `<button class="btn primary" data-sb-approve>Approve the storyboard</button>${b.stale ? '<span class="small muted">The script changed since you approved it.</span>' : ""}`}</div></div>`;
+  const nMiss = b.scenes.filter(s => missingAsset(s, b)).length;
+  return `<div class="panel">${nMiss ? `<div class="hg-warn small" style="margin-bottom:12px">${nMiss} scene${nMiss === 1 ? " is" : "s are"} missing footage: ${b.scenes.filter(s => missingAsset(s, b)).map(s => s.n).join(", ")}. ${nMiss === 1 ? "It's" : "They're"} outlined in red.</div>` : ""}<div class="stiles">${b.scenes.map(tile).join("")}</div>
+    <div class="go" style="margin-top:14px">${b.approved ? `<span class="small">You approved the footage ${esc(b.approved)}.</span><button class="btn small" data-sb-unapprove>Take the approval back</button>`
+      : `<button class="btn primary" data-sb-approve>Approve the footage</button>${b.stale ? '<span class="small muted">The script changed since you approved it.</span>' : ""}`}</div></div>`;
 }
 function bindScenes(name) {
   if (!app.querySelector(".sboard, .stiles")) return;
@@ -490,6 +588,24 @@ function bindScenes(name) {
     route();
   };
   app.querySelectorAll("[data-who]").forEach(b => b.onclick = () => post("", { key: b.dataset.scene, who: b.dataset.who }));
+  app.querySelectorAll("[data-screen]").forEach(b => b.onclick = () => post("screen", { key: b.dataset.scene, screen: b.dataset.screen }));
+  const record = async (btn, key) => {
+    btn.disabled = true;
+    try {
+      const r = await api(`${base}/record`, { method: "POST", body: { key } });
+      toast("Claude is recording: its Chrome window opens in a moment"); route();
+      followJob(name, r.job, false, () => route());
+    } catch (e) { toast(e.message); btn.disabled = false; }
+  };
+  app.querySelector("[data-record-all]")?.addEventListener("click", e => record(e.target, ""));
+  app.querySelectorAll("[data-record-one]").forEach(b => b.onclick = () => record(b, b.dataset.recordOne));
+  app.querySelectorAll("[data-wait-clear]").forEach(b => b.onclick = () => post("wait", { key: b.dataset.waitClear }));
+  app.querySelectorAll("[data-wait]").forEach(b => b.onclick = () => {
+    const until = prompt("Hold this scene out of Record with Claude until which day? (YYYY-MM-DD, or leave empty to hold it until you say)", "");
+    if (until === null) return;
+    const why = prompt("Why? (what has to happen first)", "") ?? "";
+    post("wait", { key: b.dataset.wait, until: until.trim(), why: why.trim() || "not ready yet" });
+  });
   app.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => post("mode", { mode: b.dataset.mode }));
   app.querySelectorAll("[data-demo-use]").forEach(b => b.onclick = () => post("demo-use", { file: b.dataset.demoUse }));
   app.querySelector("[data-demo-remove]")?.addEventListener("click", () => { if (confirm("Take the full demo video off the board?")) post("demo-remove", {}); });
@@ -520,7 +636,8 @@ function makeHtml(d) {
   const m = d.make, name = d.video.name;
   if (!m) return "";
   if (!m.rows.length) return '<div class="panel muted">No scene is set to your avatar or your voice: pick who says each scene on Plan the scenes.</div>';
-  const busy = (d.working || []).some(w => /Quote the scenes|Make the scenes|HeyGen: make|Put the preview together/.test(w.label));
+  const busy = (d.working || []).some(w => /Quote the scenes|Make the scenes|Hear the scenes|HeyGen: make|Put the preview together/.test(w.label));
+  const unheard = m.rows.filter(r => r.line && !r.stale && ["draft", "failed"].includes(r.status) && !r.listen).length;
   const credits = q => !q ? "" : q.free ? "free" : `about ${Math.round(q.credits * 10) / 10} credits`;
   const rows = m.rows.map(r => {
     const st = r.stale ? "changed since: quote again" : MAKE_STATUS[r.status] || r.status, src = r.file ? media(name, r.file) : "";
@@ -529,20 +646,22 @@ function makeHtml(d) {
       <td><span class="pill">${WHO_LABEL[r.who]}</span></td><td class="small">${r.words} words${r.duration ? `<br>${Math.round(r.duration * 10) / 10} s` : ""}</td>
       <td class="small">${esc(credits(r.quote))}</td><td><span class="pill mst ${esc(r.stale ? "stale" : r.status || "none")}">${esc(st)}</span></td>
       <td>${src && ["made", "placed"].includes(r.status) && !r.stale ? (/\.(mp4|mov|m4v|webm)$/i.test(r.file) ? `<video controls preload="none" src="${src}"></video>` : `<audio controls preload="none" src="${src}"></audio>`)
-        : ["draft", "failed"].includes(r.status) && !r.stale && !busy ? `<button class="btn small" data-make-one="${esc(r.line)}" data-quote="${esc(credits(r.quote))}">Make this one</button>` : ""}</td></tr>`;
+        : `${r.listen && !r.stale ? `<audio controls preload="none" src="${media(name, r.listen.file)}" title="Free voice take: the words and timing, not the final clip"></audio><div class="small muted">free voice take</div>` : ""}${["draft", "failed"].includes(r.status) && !r.stale && !busy ? `<button class="btn small" data-make-one="${esc(r.line)}" data-quote="${esc(credits(r.quote))}">Make this one</button>` : ""}`}</td></tr>`;
   }).join("");
-  const silent = m.silent.length ? `<div class="hg-warn small">Scene${m.silent.length > 1 ? "s" : ""} ${m.silent.join(", ")} ${m.silent.length > 1 ? "have" : "has"} nothing to say yet: write it on Plan the scenes.</div>` : "";
-  const actions = [
-    m.unquoted ? `<button class="btn" data-mk="quote" ${busy ? "disabled" : ""}>Get the quotes (free)</button>` : "",
-    m.to_make ? `<button class="btn primary" data-mk="make" data-credits="${scenesCredits(m.credits)}" ${busy ? "disabled" : ""}>Make ${m.to_make} scene${m.to_make > 1 ? "s" : ""} · about ${scenesCredits(m.credits)} credits</button>` : "",
-    `<button class="btn${m.to_make ? "" : " primary"}" data-mk="preview" ${busy ? "disabled" : ""}>${m.preview ? "Put the preview together again" : "Put the preview together"}</button>`,
-    m.preview ? '<a href="#pvpanel" data-pv-go class="small">Watch the preview ↑</a>' : "",
-  ].join("");
+  const one = m.silent.length === 1, said = m.rows.filter(r => r.says).length, s_ = n => n === 1 ? "" : "s";
+  const silent = m.silent.length ? `<div class="hg-warn small">Scene${one ? "" : "s"} ${m.silent.join(", ")} ${one ? "has" : "have"} nothing to say, so the cut leaves ${one ? "it" : "them"} out. To put ${one ? "it" : "them"} in, write what ${one ? "it says" : "they say"} on Plan the scenes.</div>` : "";
+  const working = (d.working || []).find(w => /Quote the scenes|Make the scenes|Hear the scenes|HeyGen: make|Put the preview together/.test(w.label));
+  const top = working ? `<b>${/Make the scenes|HeyGen: make/.test(working.label) ? "HeyGen is making the scenes…" : esc(working.label.replace(/^First pass: /, "")) + "…"}</b><span class="small muted">${m.made} of ${said} made so far; each one shows below when it's ready.</span>`
+    : m.unquoted ? `<b>${m.unquoted} scene${s_(m.unquoted)} need${m.unquoted === 1 ? "s" : ""} a quote first.</b><button class="btn primary" data-mk="quote">Get the quotes (free)</button><span class="small muted">Quotes cost nothing.</span>`
+    : m.to_make ? `<b>${m.made} of ${said} made.</b><button class="btn primary" data-mk="make" data-credits="${scenesCredits(m.credits)}">Make ${m.to_make} scene${s_(m.to_make)} · about ${scenesCredits(m.credits)} credits</button>
+        ${unheard ? `<button class="btn" data-mk="listen" title="Your voice reading each quoted line, free, under the footage in the preview: hear the words and timing before you spend credits">Hear them first (free)</button>` : ""}<span class="small muted">Nothing is spent until you say yes.</span>`
+    : `<b>All ${said} scene${s_(said)} made.</b>${m.preview ? '<a href="#pvpanel" data-pv-go class="small">Watch the preview ↓</a>' : ""}<span class="small muted">Next: Start the cut, in the bar below.</span>`;
   const pv = m.preview ? `<div class="panel pvpanel" id="pvpanel"><h2>The preview</h2><video controls preload="metadata" src="${media(name, m.preview)}?v=${Math.round(m.preview_at)}"
         ${m.poster ? `poster="${media(name, m.poster)}?v=${Math.round(m.preview_at)}"` : ""}></video>
       <p class="small muted" style="margin:8px 0 0">Put together ${esc(clockOf(m.preview_at))}. Ask for changes below, scene by scene: what a scene says, what's on screen, or which footage to use.</p></div>` : "";
-  return `${pv}<div class="panel make">${silent}<table class="mtable"><thead><tr><th></th><th>Scene</th><th>Who</th><th>Length</th><th>Quote</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="go" style="margin-top:12px">${actions}<span class="small muted">${m.made} of ${m.rows.length} made. The preview uses what's made; the rest show as cards marked "Not made yet".</span></div></div>`;
+  const pick = m.rows.some(r => r.who === "avatar") ? `<div class="mk-avatar" id="mk-avatar" data-busy="${busy ? 1 : ""}"><p class="muted small">Reading your avatars from HeyGen…</p></div>` : "";
+  return `<div class="panel make-top" id="mk-top"><div class="go">${top}</div>${silent}</div>${pv}<div class="panel make">${pick}<table class="mtable"><thead><tr><th></th><th>Scene</th><th>Who</th><th>Length</th><th>Quote</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="go" style="margin-top:12px"><button class="btn" data-mk="preview" ${busy ? "disabled" : ""}>${m.preview ? "Put the preview together again" : "Put the preview together"}</button><span class="small muted">The preview uses what's made; the rest show as cards marked "Not made yet".</span></div></div>`;
 }
 const scenesCredits = x => String(Math.round(Number(x || 0) * 10) / 10);
 function bindMake(name, d) {
@@ -550,13 +669,16 @@ function bindMake(name, d) {
   const pv = app.querySelector("#pvpanel");
   const showPv = () => { if (!pv) return; pv.scrollIntoView({ behavior: "smooth", block: "start" }); pv.classList.remove("flash"); void pv.offsetWidth; pv.classList.add("flash"); };
   if (pvJust) { pvJust = false; setTimeout(showPv, 60); }
-  box.querySelector("[data-pv-go]")?.addEventListener("click", ev => { ev.preventDefault(); showPv(); });
+  const top = app.querySelector("#mk-top") || box;
+  top.querySelector("[data-pv-go]")?.addEventListener("click", ev => { ev.preventDefault(); showPv(); });
   const act = (action, args, note, after) => api(`/api/videos/${encodeURIComponent(name)}/action`, { method: "POST", body: { ...here, action, args } })
     .then(r => { toast(note); followJob(name, r.job, false, j => { if (after) after(j); busy() ? stale() : route(); }); route(); }).catch(e => toast(e.message));
-  box.querySelector('[data-mk="quote"]')?.addEventListener("click", () => act("scenes-quote", {}, "Getting the quotes"));
-  box.querySelector('[data-mk="preview"]')?.addEventListener("click", () => act("scenes-preview", {}, "Putting the preview together: it shows at the top of this page when it's ready",
+  top.querySelector('[data-mk="quote"]')?.addEventListener("click", () => act("scenes-quote", {}, "Getting the quotes"));
+  top.querySelector('[data-mk="listen"]')?.addEventListener("click", () => act("scenes-listen", {}, "Making free voice takes: the preview puts itself together with them",
     j => { if (j.exit === 0) pvJust = true; }));
-  box.querySelector('[data-mk="make"]')?.addEventListener("click", ev => {
+  box.querySelector('[data-mk="preview"]')?.addEventListener("click", () => act("scenes-preview", {}, "Putting the preview together: it shows near the top of this page when it's ready",
+    j => { if (j.exit === 0) pvJust = true; }));
+  top.querySelector('[data-mk="make"]')?.addEventListener("click", ev => {
     const c = ev.currentTarget.dataset.credits, n = d.make.to_make;
     if (!confirm(`Make ${n} scene${n > 1 ? "s" : ""} with HeyGen? This spends about ${c} credits on HubSpot's HeyGen license. It runs one scene at a time, in the background, and each one shows here when it's made.`)) return;
     act("scenes-make", { confirm: c }, "HeyGen is making the scenes");
@@ -565,6 +687,35 @@ function bindMake(name, d) {
     if (!confirm(`Make this scene with HeyGen? It spends ${b.dataset.quote} on HubSpot's HeyGen license.`)) return;
     act("heygen-make", { line: b.dataset.makeOne, confirm: b.dataset.makeOne }, "HeyGen is making the scene");
   });
+  makeAvatarPick(name, d);
+}
+async function makeAvatarPick(name, d, refresh) {
+  const el = app.querySelector("#mk-avatar"); if (!el) return;
+  const base = `/api/videos/${encodeURIComponent(name)}/heygen`;
+  let L;
+  if (refresh) el.innerHTML = '<p class="muted small">Reading your avatars from HeyGen again…</p>';
+  try { L = await api(base + (refresh ? "?refresh=1" : "")); } catch (e) { el.innerHTML = `<div class="hg-err small">HeyGen: ${hgText(e.message)}</div>`; return; }
+  if (L.allowed === false) { el.innerHTML = `<div class="hg-err small">${hgText(L.error || "HeyGen isn't allowed for this video.")}</div>`; return; }
+  const c = L.choice || {}, all = L.avatars || [], sel = c.avatar, a = all.find(x => x.id === sel), img = a && hgUrl(a.preview_image);
+  const by = HG_BY[c.set_by?.avatar] || "", known = HG_TYPES.map(t => t[0]);
+  const opt = x => `<option value="${esc(x.id)}" ${x.id === sel ? "selected" : ""}>${esc(x.name || x.id)}${x.group && x.group !== x.name ? ` (${esc(x.group)})` : ""}</option>`;
+  const groups = [...HG_TYPES, ["", "Other avatars"]].map(([t, title]) => [title, all.filter(x => t ? x.type === t : !known.includes(x.type))]).filter(g => g[1].length);
+  const made = d.make.rows.filter(r => r.who === "avatar" && ["made", "placed"].includes(r.status) && !r.stale).length;
+  el.innerHTML = `<div class="row hg-pick"><div><label>Your avatar for these scenes${by ? ` <span class="muted">· ${esc(by)}${c.set_by?.avatar === "auto" ? ": pick one" : ""}</span>` : ""}</label>
+      <select data-mk-avatar ${el.dataset.busy ? "disabled" : ""}>${sel && !a ? `<option value="${esc(sel)}" selected>${esc(sel)} (not in the list)</option>` : sel ? "" : '<option value="" selected disabled>Pick an avatar</option>'}
+      ${groups.map(([title, items]) => `<optgroup label="${esc(title)}">${items.map(opt).join("")}</optgroup>`).join("")}</select></div>
+      <div style="flex:0;align-self:flex-end;white-space:nowrap"><button class="btn small" data-mk-refresh title="Read your avatars from HeyGen again: a look you just made shows up">Refresh</button>
+      <span class="small muted">${L.fetched ? ` list from ${esc(L.fetched)}` : ""}</span></div></div>
+    ${a ? `<div class="hg-pv">${img ? `<img src="${esc(img)}" alt="${esc(a.name || a.id)}">` : ""}<span class="small muted">${esc([HG_TYPE[a.type] || a.type, a.group].filter(Boolean).join(" · "))}${made ? ` · changing it sends ${made} made scene${made === 1 ? "" : "s"} back to quote; remaking spends credits` : ""}</span></div>` : ""}`;
+  el.querySelector("[data-mk-refresh]").onclick = () => makeAvatarPick(name, d, true);
+  el.querySelector("[data-mk-avatar]").onchange = async ev => {
+    const v = ev.target.value; ev.target.disabled = true;
+    try { await api(`${base}/use`, { method: "POST", body: { mode: c.mode || "avatar", avatar: v } }); }
+    catch (e) { toast(e.message); ev.target.disabled = false; return; }
+    const q = await api(`/api/videos/${encodeURIComponent(name)}/action`, { method: "POST", body: { ...here, action: "scenes-quote", args: {} } }).catch(e => { toast(e.message); return null; });
+    if (q) { toast("Avatar saved: getting the new quotes (free)"); followJob(name, q.job, false, () => busy() ? stale() : route()); }
+    route();
+  };
 }
 const money = x => x == null ? "" : "$" + (Math.abs(x) < 100 ? Number(x).toFixed(2) : Math.round(x).toLocaleString());
 const fmtCredits = x => { const n = Math.round(Number(x || 0) * 10) / 10; return `${n} credit${n === 1 ? "" : "s"}`; };
@@ -632,19 +783,32 @@ function actionsHtml(d, acts, go) {
       const at = approving[`${d.video.name}/${a}`], started = ready && at && Date.now() - at < 15 * 60000;
       const when = started ? new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
       boxes.push(`<div class="panel approve" data-approve-box="${a}">
-        ${A ? `<div class="grades"><span>Camera grade</span>${["blacks", "punchier", "none"].map(g => `<label><input type="radio" name="grade" value="${g}" ${g === "blacks" ? "checked" : ""}> ${g}</label>`).join("")}</div>` : ""}
+        ${A && (d.cut_gate || {}).route !== "scenes" ? `<div class="grades"><span>Camera grade</span>${["blacks", "punchier", "none"].map(g => `<label><input type="radio" name="grade" value="${g}" ${g === "blacks" ? "checked" : ""}> ${g}</label>`).join("")}</div>` : ""}
         <input name="note" placeholder="Anything to add (optional)" autocomplete="off">
         <div class="go"><button class="btn primary" data-approve-act="${a}" ${ready && !started ? "" : "disabled"} ${inBar ? "hidden" : ""}>${started ? "Approved" : label}</button>
           <span class="small muted">${started ? `Approved at ${esc(when)}: ${A ? "the storyboard is starting in the background" : "the render is starting (on the work Mac it builds the 4K screen and the bundle, a few minutes) and the YouTube package beside it"}. A notification comes when it's ready.`
             : ready ? `${inBar ? `Then approve with “${label}” in the bar below. ` : ""}${A ? "The storyboard starts in the background." : "The render starts, and the YouTube package is drafted beside it."}` : `Not waiting for you: the pipeline is ${esc(stageText(d.stage) || "not started")}.`}</span></div>
         <div class="unsent hg-warn small" hidden></div>
         ${(d.pending_answers || []).length ? `<div class="hg-warn small">${pendingText(d.pending_answers.length)}: send ${d.pending_answers.length === 1 ? "it" : "them"} first (the note above the step), or approve without ${d.pending_answers.length === 1 ? "it" : "them"}.</div>` : ""}</div>`);
+    } else if (a === "start-cut") {
+      const g = d.cut_gate || {}, inBar = go && go[0] === "cut", can = g.ready && !g.started && !g.running;
+      if (!g.started) boxes.push(`<div class="panel approve" data-start-box><div class="go">
+        <button class="btn primary" data-start-act="start-cut" ${can ? "" : "disabled"} ${inBar ? "hidden" : ""}>${g.running ? "Starting the cut…" : "Start the cut"}</button>
+        <button class="btn" data-start-act="start-cut-fast" ${can ? "" : "disabled"} title="All cores, louder and quicker, whatever the background priority">${esc(ACTION_LABELS["start-cut-fast"])}</button>
+        <span class="small muted">${g.running ? "Starting: the video moves on to Cut in a moment." : !can ? `Not yet: ${esc(cap1((g.blockers || [])[0] || "it isn't ready"))}.`
+          : inBar ? "Or with “Start the cut” in the bar below." : ""}</span></div></div>`);
+    } else if (a === "start-cut-fast") {
+      return;
     } else if (a === "import") {
       boxes.push(`<div class="panel approve"><label>Where the finished video is on this Mac</label>
         <div class="go"><input name="path" value="~/Desktop/" autocomplete="off" style="flex:1"><button class="btn primary" data-import>Import the render</button></div></div>`);
+    } else if ((a === "archive" && d.video.archived) || (a === "unarchive" && !d.video.archived)) {
+      return;                                              // one of the two, by where the media is
     } else plain.push(`<button class="btn" data-act="${esc(a)}">${esc(ACTION_LABELS[a] || a)}</button>`);
   });
-  return boxes.join("") + (plain.length ? `<div class="actions">${plain.join("")}</div>` : "");
+  const arc = d.video.archived;
+  return boxes.join("") + (plain.length ? `<div class="actions">${plain.join("")}</div>` : "")
+    + (arc && acts.includes("unarchive") ? `<p class="small muted">Archived ${esc(arc.at)}: <code>${esc(arc.zip)}</code> (${arc.zip_mb} MB) in ${esc(arc.folder.split("/").slice(-4).join("/"))}; ${arc.freed_mb} MB freed on this Mac.</p>` : "");
 }
 function docsHtml(d, paths, mode) {
   const label = x => `${esc(x)}${d.docs[x] ? "" : " (new)"}`;
@@ -652,9 +816,10 @@ function docsHtml(d, paths, mode) {
     : `<div class="docname">${label(paths[0])}</div>`}<div class="ed" data-first="${esc(paths[0])}"></div></div>`;
 }
 function approveHtml(d, p, t) {
-  const nx = d.phases[pIdx(d, p.id) + 1], when = (d.progress[p.id] || {}).approved;
-  return `<div class="panel approve"><div class="go"><button class="btn primary" data-approve>${esc(t.title)}</button>
-    <span class="small muted">${when ? `Approved ${esc(when)}. ` : ""}${nx ? `The video moves on to ${esc(nx.title)}.` : "Marks the video finished."}</span></div></div>`;
+  const nx = d.phases[pIdx(d, p.id) + 1], when = (d.progress[p.id] || {}).approved, ahead = pIdx(d, p.id) > pIdx(d, d.phase);
+  return `<div class="panel approve"><div class="go"><button class="btn primary" data-approve ${ahead ? "disabled" : ""}>${esc(t.title)}</button>
+    <span class="small muted">${ahead ? `Not yet: this video is in ${esc((d.phases[pIdx(d, d.phase)] || {}).title || d.phase)}, which comes first.`
+      : `${when ? `Approved ${esc(when)}. ` : ""}${nx ? (pIdx(d, nx.id) > pIdx(d, d.phase) ? `The video moves on to ${esc(nx.title)}.` : `The video is in ${esc((d.phases[pIdx(d, d.phase)] || {}).title)} already.`) : "Marks the video finished."}`}</span></div></div>`;
 }
 const fieldHtml = x => `<div><label>${esc(x.label)}</label>${x.type === "textarea" ? `<textarea name="${x.id}" rows="4" placeholder="${esc(x.placeholder || "")}"></textarea>` : `<input name="${x.id}" placeholder="${esc(x.placeholder || "")}" autocomplete="off">`}</div>`;
 function askHtml(f) {
@@ -672,12 +837,19 @@ function bindTools(name, d, p, s, t, locked) {
   const base = `/api/videos/${encodeURIComponent(name)}`;
   app.querySelectorAll(".tools [data-act]").forEach(b => b.onclick = () => runAction(name, b.dataset.act, undefined, refreshAfter(t, b.dataset.act)));
   app.querySelectorAll("[data-approve-act]").forEach(b => b.onclick = async () => {
-    const box = b.closest("[data-approve-box]"), g = box.querySelector("[name=grade]:checked"), act = b.dataset.approveAct;
+    const box = b.closest("[data-approve-box]"), g = box.querySelector("[name=grade]:checked"), act = b.dataset.approveAct, at = location.hash;
     if (b.disabled) return;
     b.disabled = true; b.textContent = "Approving…";
-    if (await runAction(name, act, { grade: g ? g.value : undefined, note: box.querySelector("[name=note]").value.trim() }, () => route())) {
+    if (await runAction(name, act, { grade: g ? g.value : undefined, note: box.querySelector("[name=note]").value.trim() }, j => j.exit === 0 ? goWith(name, p.id, at) : route())) {
       approving[`${name}/${act}`] = Date.now(); route();
     } else route();
+  });
+  app.querySelectorAll("[data-start-act]").forEach(b => b.onclick = async () => {
+    if (b.disabled) return;
+    app.querySelectorAll('[data-start-act], #next[data-go="cut"]').forEach(x => { x.disabled = true; });
+    b.textContent = "Starting…";
+    const moved = j => { if (j.exit === 0) { arriving = "*"; location.hash = vurl(name); } else route(); };
+    if (!await runAction(name, b.dataset.startAct, undefined, moved)) route();
   });
   app.querySelector("[data-import]")?.addEventListener("click", ev => {
     const pth = ev.target.closest(".approve").querySelector("[name=path]").value.trim();
@@ -691,7 +863,7 @@ function bindTools(name, d, p, s, t, locked) {
   app.querySelector("#step-done")?.addEventListener("change", async e => {
     await api(`${base}/phase`, { method: "POST", body: { phase: p.id, step: s.id, done: e.target.checked } }).catch(er => toast(er.message)); route(); });
   app.querySelector("[data-setphase]")?.addEventListener("click", async () => {
-    await api(`${base}/phase`, { method: "POST", body: { phase: p.id, set: p.id } }); route(); });
+    await api(`${base}/phase`, { method: "POST", body: { phase: p.id, set: p.id } }).catch(e => toast(e.message)); route(); });
   app.querySelectorAll(".docs").forEach(box => {
     const ed = box.querySelector(".ed"), tabs = box.querySelectorAll("[data-doc]");
     tabs.forEach(b => b.onclick = async () => { tabs.forEach(x => x.classList.remove("sel")); b.classList.add("sel"); await flushSaves(); openDoc(ed, name, b.dataset.doc, box.dataset.mode, locked); });
@@ -751,20 +923,24 @@ function barHtml(d, p, s, prev, next, go) {
     <div class="steprow">${prev ? `<a class="btn ghost" href="${vurl(name, prev[0].id, prev[1].id)}" title="${esc(prev[1].title)}">‹ Back</a>` : '<span class="btn ghost off">‹ Back</span>'}
       <nav class="steps-nav" id="steps-nav"><span class="ptitle">${esc(p.short || p.title)}</span>${steps}</nav>
       <button class="btn" id="drawer-toggle" title="Chat, runs and answered questions for this video">Chat</button>
-      ${go ? `<button class="btn primary" id="next" data-go="${go[0]}" ${go[0] === "started" ? "disabled" : ""}>${esc(go[1])}${go[0] === "started" ? "…" : " ›"}</button>`
+      ${go ? `${go[0] === "wait" ? `<span class="small muted gate-why" title="${esc(go[2])}">${esc(go[2])}</span>` : ""}<button class="btn primary" id="next" data-go="${go[0]}" ${["started", "wait"].includes(go[0]) ? "disabled" : ""}>${esc(go[1])}${go[0] === "started" ? "…" : " ›"}</button>`
         : next ? `<button class="btn primary" id="next" title="${esc(next[1].title)}">Next: ${esc(label)} ›</button>` : ""}</div></footer>`;
 }
-function bindBar(name, p, s, t, next, done) {
+function bindBar(name, p, s, t, next, done, d) {
   const nav = $("#steps-nav"), sel = nav.querySelector(".sel");
   if (sel) nav.scrollLeft = sel.offsetLeft - nav.clientWidth / 2 + sel.offsetWidth / 2;
   $("#next")?.addEventListener("click", async ev => {
     const go = ev.currentTarget.dataset.go;
-    if (go === "started") return;
+    if (go === "started" || go === "wait") return;
     if (go === "act") { ev.currentTarget.disabled = true; ev.currentTarget.textContent = "Approving…"; }
+    if (go === "cut") return app.querySelector('[data-start-act="start-cut"]')?.click();
     if (go) return app.querySelector(go === "approve" ? "[data-approve]" : "[data-approve-act]")?.click();
     ev.currentTarget.disabled = true;
-    if (!done && !t.approve && !(t.actions || []).some(a => a.startsWith("approve-")))
+    const ahead = pIdx(d, p.id) > pIdx(d, d.phase), unwatched = t.review && !(d.reviews[t.review] || {}).video;
+    if (!done && !ahead && !unwatched && derivedOf(d, p, s) === undefined && !t.approve && !(t.actions || []).some(a => a.startsWith("approve-")))
       await api(`/api/videos/${encodeURIComponent(name)}/phase`, { method: "POST", body: { phase: p.id, step: s.id, done: true } }).catch(e => toast(e.message));
+    if (next[0] !== p && p.id === d.phase && d.can_move === next[0].id)
+      await api(`/api/videos/${encodeURIComponent(name)}/phase`, { method: "POST", body: { phase: next[0].id, set: next[0].id } }).catch(e => toast(e.message));   // Next into a stage nothing else starts takes the video with you
     arriving = vurl(name, next[0].id, next[1].id);
     location.hash = arriving;
   });
@@ -1156,7 +1332,7 @@ async function seriesPage(slugName) {
 }
 
 function qHtml(q) {
-  const went = q.sent ? ` · sent to Claude ${esc(q.sent)}` : q.answer && "job" in q && q.from === "claude" && !q.action ? " · not sent to Claude yet" : "";
+  const went = q.sent ? ` · sent to Claude ${esc(q.sent)}` : q.answer && "job" in q && ["claude", "studio"].includes(q.from) && !q.action && !(q.failed_job && q.answer === "Leave it") ? " · not sent to Claude yet" : "";
   return `<div class="q ${q.answer ? "answered" : ""}" data-q="${q.id}"><div>${esc(q.text)}</div>
     ${q.answer ? `<div class="small"><b>You:</b> ${esc(q.answer)}</div>` : `<div class="actions" style="margin-top:6px">${(q.options || []).map(o => `<button class="btn small" data-ans="${esc(o)}">${esc(o)}</button>`).join("")}</div>
     <div class="row" style="margin-top:6px"><input placeholder="Or your own answer"><button class="btn small" data-own style="flex:0">Answer</button></div>`}
@@ -1166,7 +1342,7 @@ const pendingText = n => `${n} of your answers ${n === 1 ? "hasn't" : "haven't"}
 function answersNotice(d) {
   const p = d.pending_answers || [];
   if (!p.length) return "";
-  const ready = p.filter(x => !x.waiting).length, left = d.questions.filter(q => !q.answer && "job" in q && q.from === "claude").length;
+  const ready = p.filter(x => !x.waiting).length, left = d.questions.filter(q => !q.answer && "job" in q && ["claude", "studio"].includes(q.from)).length;
   return `<div class="panel banner answers-note"><span>${pendingText(p.length)}${left ? `; ${left} still open above. They go on their own once every question from that run is answered` : ""}${ready < p.length ? ". The run that asked is still going: they go when it ends" : ""}.</span>
     ${ready ? `<button class="btn small" data-send-answers>Send ${ready === p.length ? (ready === 1 ? "it" : "them") : ready} to Claude now</button>` : ""}</div>`;
 }
@@ -1190,6 +1366,7 @@ function bindQuestions(name, root = app) {
 
 async function runAction(name, act, args, done) {
   if (act === "shorten" && !args && cur?.video?.legacy) args = { hubspot: confirm("Is this HubSpot content? (Bitly is HubSpot's account, for HubSpot videos only)") };
+  if (act === "archive" && !confirm(`Archive ${name} to Drive?\n\nThe finished video goes to the team Drive (if it isn't there yet), and everything else in its folder goes into ${name}-project.zip beside it. Once both copies are checked, the media on this Mac is deleted; the documents and studio records stay.`)) return false;
   try { const r = await api(`/api/videos/${encodeURIComponent(name)}/action`, { method: "POST", body: { ...here, action: act, args } }); toast("Started: " + (ACTION_LABELS[act] || act)); followJob(name, r.job, false, done); return true; }
   catch (e) { toast(e.message); return false; }
 }

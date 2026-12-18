@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """scenes_cut.py: a scenes video (HeyGen twin lines + demo footage) to the two-file tutorial layout's flat cut.
 
+  python3 scenes_cut.py route NAME             scenes (this cut) or record (the camera cut: a video file in raw/)
+  python3 scenes_cut.py ready NAME             what's left before the cut can start; exit 1 while anything is
   python3 scenes_cut.py transcribe NAME        word times for every scene's HeyGen line (work/scenes-cut/tx/<line>/)
   python3 scenes_cut.py sentences NAME         each line split into numbered sentences, to write beats against
   python3 scenes_cut.py build NAME [--size 1080|2160] [--no-review]
@@ -15,12 +17,12 @@ build reads videos/NAME/scenes-cut.json (the beats) and writes, all on one clock
 
 scenes-cut.json: {"face": "left", "face_crop": {"x","y","w","h","src": [w, h]}, "tail": 0.3, "max_speed": 16,
   "scenes": {"<scene key>": {"view": "face"} | {"beats": [
-     {"s": [1, 2], "view": "split|full|face", "pad": 1.5, "note": "...", "drop": false (true cuts those words), "pieces": [
+     {"s": [1, 2], "view": "split|full|face", "pad": 1.5, "cut": 5.98 (end the speech there, so a pad holds a closed-mouth frame), "note": "...", "drop": false (true cuts those words), "pieces": [
         {"clip": "day1-3-first-prompt.mp4", "in": 0, "out": 7.0},              speed "fit" (the default) or a number
         {"clip": "...", "freeze": 34.6, "dur": 1.2},                          a held frame (dur "fit" by default)
         {"image": "x.png"}]}]}}}                                               a still (dur "fit")
   A beat with "line": "hN" is said by that HeyGen line instead (all of it, e.g. a mirrored "buh bye" for the last
-  sentence). A scene {"skip": true} is left out of the cut. A "drop" beat that also has pieces cuts the words but keeps the footage
+  sentence). A scene {"skip": true} is left out of the cut, and so is a scene with nothing to say. A "drop" beat that also has pieces cuts the words but keeps the footage
   (the twin holds silent under it).
   "s" are 1-based sentence numbers of the scene's line (see `sentences`). A beat runs from its first sentence's first
   word to the next beat's first word (the last beat to the line's end + tail), plus its pad. Fit pieces share what the
@@ -70,12 +72,20 @@ def bracket_only(name, r):
     return strip(made) == strip(r.get("says") or "") and "[" in made
 
 
-def board(name):
-    """The scenes in order with their HeyGen line (made, not stale) and its file."""
+def board(name, left=None):
+    """The scenes in order with their HeyGen line (made, not stale) and its file. A scene with nothing to say, or one
+    scenes-cut.json skips, is left out (and listed in left, when given)."""
     b, rows = scenes.load(name), {r["key"]: r for r in scenes.make_state(name)["rows"]}
+    spec = (core._read(os.path.join(core.video_dir(name), "scenes-cut.json"), {}) or {}).get("scenes") or {}
     w, out = core.video_dir(name), []
     for s in b["scenes"]:
         r = rows.get(s["key"], {})
+        why = ("skipped in scenes-cut.json" if isinstance(spec.get(s["key"]), dict) and spec[s["key"]].get("skip")
+               else "nothing to say" if s["who"] in ("avatar", "voice") and not (s.get("says") or "").strip() else "")
+        if why:
+            if left is not None:
+                left.append((s, why))
+            continue
         if r.get("stale") and r.get("line") and bracket_only(name, r):
             r = dict(r, stale=False)
         if not r.get("line") or r.get("status") not in ("made", "placed") or r.get("stale"):
@@ -155,11 +165,13 @@ def align(tokens, tx):
     return [{"text": tokens[k], "start": round(out[k][0], 3), "end": round(out[k][1], 3)} for k in range(len(tokens))]
 
 
-def sentences(ws):
-    """Word index ranges [i, j) of each sentence: a word ending in . ? or ! (before closing quotes) ends one."""
+def sentences(ws, split_after=None):
+    """Word index ranges [i, j) of each sentence: a word ending in . ? or ! (before closing quotes) ends one, and so does
+    any word in split_after (a scene's "split_after": ["coffee"], to give a beat or a pause a place inside a long sentence)."""
     out, i = [], 0
+    cut = {re.sub(r"[^a-z0-9']", "", c.lower()) for c in (split_after or [])}
     for k, x in enumerate(ws):
-        if re.search(r"[.?!][\"'”’)\]]*$", x["text"].strip()):
+        if re.search(r"[.?!][\"'”’)\]]*$", x["text"].strip()) or re.sub(r"[^a-z0-9']", "", x["text"].lower()) in cut:
             out.append((i, k + 1)); i = k + 1
     if i < len(ws):
         out.append((i, len(ws)))
@@ -172,7 +184,7 @@ def src_path(w, rel):
 
 def plan_scene(name, s, spec, tail, maxv, w):
     """A scene's beats with times on the line's clock: (a, b, pad, view, pieces-with-frames, words, flags)."""
-    ws = words(name, s["line"]); sents = sentences(ws); end = (ws[-1]["end"] if ws else s["dur"]) + tail
+    ws = words(name, s["line"]); sents = sentences(ws, (spec.get(s["key"]) or {}).get("split_after")); end = (ws[-1]["end"] if ws else s["dur"]) + tail
     end = max(end, s["dur"] + tail * 0.5)
     sc = spec.get(s["key"])
     if sc is None:
@@ -199,6 +211,8 @@ def plan_scene(name, s, spec, tail, maxv, w):
             clip = os.path.join(core.video_dir(name), hl["file"])
             transcribe_line(name, bt["line"], clip)
             bw = words(name, bt["line"]); a, b = 0.0, float(hl.get("duration") or probe(clip)) + tail
+        if bt.get("cut") is not None:                   # the twin's speech ends here (line seconds); a pad holds this frame
+            b = min(b, float(bt["cut"]))
         out.append(dict(a=a, b=b, pad=float(bt.get("pad", 0)), view=bt.get("view", "full"), spec=bt.get("pieces", []),
                         words=bw, flags=[], note=bt.get("note", ""), drop=bool(bt.get("drop")), clip=clip, line=bt.get("line")))
     for bt in out:
@@ -331,9 +345,9 @@ def build(name, size, review=True):
     W, H = (3840, 2160) if size == 2160 else (1920, 1080)
     work = os.path.join(w, "work", "scenes-cut", "parts"); shutil.rmtree(work, ignore_errors=True); os.makedirs(work)
     os.makedirs(os.path.join(w, "public"), exist_ok=True); os.makedirs(os.path.join(w, "review"), exist_ok=True)
-    face_parts, screen_parts, timeline, flat_words, doc = [], [], [], [], []
+    face_parts, screen_parts, timeline, flat_words, doc, left = [], [], [], [], [], []
     t_flat, k = 0.0, 0
-    for s in board(name):
+    for s in board(name, left):
         if spec.get("scenes", {}).get(s["key"], {}).get("skip"):
             continue
         beats = plan_scene(name, s, spec.get("scenes", {}), tail, maxv, w)
@@ -345,7 +359,7 @@ def build(name, size, review=True):
                     doc.append("    - Note: %s" % bt["note"])
                 continue
             vo = frames(bt["b"] - bt["a"]); total = bt.get("slot") or frames(bt["b"] - bt["a"] + bt["pad"])
-            if not bt["pieces"]:
+            if not bt["pieces"] and not bt["pad"]:
                 total = vo
             k += 1
             fp = os.path.join(work, "face-%03d.mkv" % k)
@@ -408,6 +422,8 @@ def build(name, size, review=True):
             "scenes_cut.py from scenes-cut.json. Views: face = the twin full frame, split = the twin card beside the screen plate,",
             "full = the screen full frame. Times are on the flat cut's clock. %d split stretches, %d full, %d face." % (
                 len(ranges_of(timeline, "split")), len(layout["full"]), len(layout["face_full"])), ""]
+    if left:
+        head += ["Left out of the cut: %s." % "; ".join("scene %d, %s (%s)" % (s["n"], s["section"], why) for s, why in left), ""]
     pc = os.path.join(w, "PAPER-CUT.md")             # a "## Notes" section (Dennis's notes and what came of them) survives rebuilds
     old = open(pc).read() if os.path.isfile(pc) else ""
     m = re.search(r"^## Notes\b.*", old, re.M | re.S)
@@ -438,10 +454,20 @@ def review_mp4(w, timeline, layout, total):
 
 
 def main(argv):
-    ap = argparse.ArgumentParser(); ap.add_argument("cmd", choices=["transcribe", "sentences", "build"]); ap.add_argument("name")
+    ap = argparse.ArgumentParser(); ap.add_argument("cmd", choices=["transcribe", "sentences", "build", "route", "ready"]); ap.add_argument("name")
     ap.add_argument("--size", type=int, default=1080, choices=[1080, 2160]); ap.add_argument("--no-review", action="store_true")
     a = ap.parse_args(argv)
-    if a.cmd == "transcribe":
+    if a.cmd == "route":
+        print(scenes.cut_route(a.name))
+    elif a.cmd == "ready":
+        g = scenes.cut_ready(a.name)
+        for x in g["warnings"]:
+            print("note: %s" % x, flush=True)
+        if not g["ready"]:
+            print("not ready: %s" % "; ".join(g["blockers"]), flush=True)
+            sys.exit(1)
+        print("ready: %s" % g["summary"])
+    elif a.cmd == "transcribe":
         transcribe(a.name)
     elif a.cmd == "sentences":
         for s in board(a.name):

@@ -74,6 +74,30 @@ class ScenesTest(unittest.TestCase):
         self.sc.set_need("v", "hook-demo-1", "a title card")
         self.assertEqual(self.sc.load("v")["approved"], "")
 
+    def test_who_records_the_screens(self):
+        b = self.sc.load("v")
+        self.assertEqual((b["screen"], {s["screen"] for s in b["scenes"]}), ("me", {"me"}))
+        self.assertEqual(self.sc.to_record("v"), [])
+        self.sc.set_screen("v", "*", "claude")
+        self.sc.set_screen("v", "day-1-plug-in-demo-2", "me")
+        self.assertEqual([s["key"] for s in self.sc.to_record("v")], ["hook-demo-1", "day-1-plug-in-demo-1"])
+        self.sc.set_who("v", "day-1-plug-in-read-1", "voice")
+        self.assertIn("day-1-plug-in-read-1", [s["key"] for s in self.sc.to_record("v")])
+        os.makedirs(os.path.join(self.w, "scenes", "files"), exist_ok=True)
+        open(os.path.join(self.w, "scenes", "files", "hook-demo-1.mp4"), "wb").write(b"mp4")
+        self.sc.attach("v", "hook-demo-1", "scenes/files/hook-demo-1.mp4", note="Claude's take", by="claude")
+        self.assertEqual(self.sc.load("v")["scenes"][1]["recorded"], 1)
+        self.assertNotIn("hook-demo-1", [s["key"] for s in self.sc.to_record("v")])
+        self.sc.set_screen("v", "*", "me")
+        self.assertEqual(self.sc.to_record("v"), [])
+        with self.assertRaises(ValueError):
+            self.sc.set_screen("v", "*", "robot")
+        with self.assertRaises(ValueError):
+            self.sc.attach("v", "hook-demo-1", "scenes/files/hook-demo-1.mp4", by="someone")
+        self.sc.approve("v")
+        self.sc.set_screen("v", "hook-demo-1", "claude")
+        self.assertTrue(self.sc.load("v")["approved"])
+
     @unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
     def test_demo_match_and_frames(self):
         os.makedirs(os.path.join(self.w, "materials"), exist_ok=True)
@@ -119,6 +143,32 @@ class PlaceholderTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.sc.placeholder("v", "day-1-plug-in-demo-1", "  ")
 
+    def test_a_waiting_scene_leaves_record_with_claude_until_its_day(self):
+        k = "day-1-plug-in-demo-1"
+        self.sc.set_screen("v", k, "claude")
+        self.assertIn(k, [s["key"] for s in self.sc.to_record("v")])
+        self.sc.set_wait("v", k, "2999-01-04", "needs Monday's scheduled run")
+        s = next(x for x in self.sc.load("v")["scenes"] if x["key"] == k)
+        self.assertEqual(s["wait"], {"until": "2999-01-04", "why": "needs Monday's scheduled run"})
+        self.assertNotIn(k, [s["key"] for s in self.sc.to_record("v")])
+        self.sc.set_wait("v", k, "2000-01-03", "its day has come")
+        self.assertIsNone(next(x for x in self.sc.load("v")["scenes"] if x["key"] == k)["wait"])
+        self.assertIn(k, [s["key"] for s in self.sc.to_record("v")])
+        self.sc.set_wait("v", k, "", "until Dennis says")
+        self.assertNotIn(k, [s["key"] for s in self.sc.to_record("v")])
+        self.sc.set_wait("v", k)
+        self.assertIn(k, [s["key"] for s in self.sc.to_record("v")])
+        with self.assertRaises(ValueError):
+            self.sc.set_wait("v", k, "next monday")
+
+    def test_a_real_take_replaces_the_placeholder(self):
+        self.sc.placeholder("v", "day-1-plug-in-demo-1", "Write tools set to Needs approval")
+        os.makedirs(os.path.join(self.core.video_dir("v"), "scenes", "files"), exist_ok=True)
+        open(os.path.join(self.core.video_dir("v"), "scenes", "files", "take.mp4"), "wb").write(b"x")
+        self.sc.attach("v", "day-1-plug-in-demo-1", "scenes/files/take.mp4", note="Claude's take", by="claude")
+        f = self.sc.load("v")["scenes"][3]["files"]
+        self.assertEqual([x["file"] for x in f], ["scenes/files/take.mp4"])
+
 
 class ScenesServerTest(unittest.TestCase):
     def setUp(self):
@@ -145,6 +195,35 @@ class ScenesServerTest(unittest.TestCase):
         except urllib.error.HTTPError as e:
             return e.code, json.loads(e.read())
 
+    def test_avatar_on_a_silent_demo_scene_writes_its_voice_over(self):
+        import server, stat, tempfile, time
+        b = tempfile.mkdtemp(); c = os.path.join(b, "claude")
+        open(c, "w").write('#!/bin/sh\nprintf \'{"result": "ok", "is_error": false}\\n\'\n'); os.chmod(c, 0o755)
+        os.environ.update(STUDIO_CLAUDE=c, STUDIO_TEST_VOICEOVER="1")
+        server.VOICEOVER_DELAY = 0.2
+        try:
+            self.call("/api/videos/v/scenes", {"key": "day-1-plug-in-demo-1", "who": "avatar"})
+            self.call("/api/videos/v/scenes", {"key": "*", "who": "avatar"})          # a row of clicks: one run
+            self.assertFalse([j for j in self.core.jobs("v") if j["label"] == server.VOICEOVER_LABEL])
+            for _ in range(60):
+                runs = [j for j in self.core.jobs("v") if j["label"] == server.VOICEOVER_LABEL]
+                if runs:
+                    break
+                time.sleep(0.05)
+            self.assertEqual(len(runs), 1)
+            prompt = runs[0]["argv"][2]
+            self.assertIn("day-1-plug-in-demo-1", prompt)
+            self.assertNotIn("-read-", prompt.split("The scenes:")[1].splitlines()[0])
+            self.sc_set = __import__("scenes")
+            for s in server.needs_voiceover("v"):
+                self.sc_set.set_says("v", s["key"], "Here's the Connect click.")
+            self.assertEqual(server.needs_voiceover("v"), [])
+            self.call("/api/videos/v/scenes", {"key": "*", "who": "me"})
+            self.assertEqual(server.needs_voiceover("v"), [])
+        finally:
+            for k in ("STUDIO_CLAUDE", "STUDIO_TEST_VOICEOVER"):
+                os.environ.pop(k, None)
+
     def test_board_over_http(self):
         st, d = self.call("/api/videos/v")
         self.assertEqual((d["route"], len(d["scenes"]["scenes"])), ("record", 5))
@@ -165,6 +244,23 @@ class ScenesServerTest(unittest.TestCase):
         self.assertEqual(self.call("/api/videos/v/scenes/file?scene=x&file=" + urllib.parse.quote("../../x"), data=b"x")[0] in (400, 404), True)
         st, d = self.call("/api/videos/v")
         self.assertEqual(d["route"], "scenes")
+
+    def test_record_with_claude_over_http(self):
+        os.environ["STUDIO_CLAUDE"] = "true"
+        try:
+            self.assertEqual(self.call("/api/videos/v/scenes/record", {})[0], 400)
+            st, b = self.call("/api/videos/v/scenes/screen", {"key": "*", "screen": "claude"})
+            self.assertEqual({s["screen"] for s in b["scenes"]}, {"claude"})
+            self.assertEqual(self.call("/api/videos/v/scenes/screen", {"key": "*", "screen": "robot"})[0], 400)
+            st, r = self.call("/api/videos/v/scenes/record", {})
+            self.assertEqual(st, 200)
+            j = self.core.job("v", r["job"])
+            self.assertEqual((j["label"], j["phase"], j["step"]), ("Record the screens: 3 scenes", "recording", "scenes"))
+            self.assertIn("scene 2 (hook-demo-1), scene 4 (day-1-plug-in-demo-1)", j["argv"][2])
+            self.assertIn("demo.mjs", j["argv"][2])
+            self.assertNotIn("{name}", j["argv"][2])
+        finally:
+            os.environ.pop("STUDIO_CLAUDE", None)
 
 
 if __name__ == "__main__":
@@ -244,6 +340,41 @@ class ScenesMakeTest(unittest.TestCase):
 
     def _row(self, key):
         return {r["key"]: r for r in self.sc.make_state("v")["rows"]}[key]
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
+    def test_the_cut_waits_for_every_scene_to_be_made(self):
+        import io, contextlib, start_cut
+        self.sc.set_who("v", "*", "avatar")
+        self.sc.set_says("v", "hook-demo-1", "Here is her post.")
+        self.sc.set_says("v", "day-1-plug-in-demo-1", "Settings, Connectors, Connect.")
+        g = self.sc.cut_ready("v")
+        self.assertFalse(g["ready"])
+        self.assertEqual(g["blockers"], ["Scenes 1, 2, 3 and 4 need a quote (free), then making: Make it"])
+        self.assertEqual(g["warnings"], ["Scene 5 has nothing to say, so the cut leaves it out",
+                                         "Scenes 2 and 4 have no footage, so the cut shows your avatar there"])
+        self.sc.heygen_quote("v")
+        self.assertEqual(self.sc.cut_ready("v")["blockers"], ["Scenes 1, 2, 3 and 4 are still to make, about 2.8 credits: Make it"])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            start_cut.assign("v")
+        self.assertIn("not ready for the cut: Scenes 1, 2, 3 and 4 are still to make", out.getvalue())
+        self.sc.heygen_make("v", self.sc.credits_text(self.sc.make_state("v")["credits"]))
+        g = self.sc.cut_ready("v")
+        self.assertEqual((g["ready"], g["summary"]), (True, "4 of 4 lines made"))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            start_cut.assign("v")
+        self.assertEqual(out.getvalue().strip(), "scenes: 4 of 4 lines made")
+        self.assertEqual(self.core.load_video("v")["phase"], "ideation")
+        self.sc.set_who("v", "day-1-plug-in-read-1", "me")
+        self.assertIn("Scene 3 is set to you (Me)", self.sc.cut_ready("v")["blockers"][0])
+        self.sc.set_who("v", "day-1-plug-in-read-1", "voice")
+        self.assertEqual([b.split(" is set")[0] for b in self.sc.cut_ready("v")["blockers"]][:1], ["Scene 3"])
+        self.sc.set_who("v", "day-1-plug-in-read-1", "avatar")
+        self.assertTrue(self.sc.cut_ready("v")["ready"])
+        self.assertEqual(self.sc.cut_route("v"), "scenes")
+        open(os.path.join(self.w, "raw", "camera.mov"), "wb").write(b"x")
+        self.assertEqual(self.sc.cut_route("v"), "record")
 
     def test_a_scene_keeps_its_own_heygen_direction(self):
         self.sc.set_who("v", "*", "avatar")
