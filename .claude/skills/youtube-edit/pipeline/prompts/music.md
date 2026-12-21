@@ -14,12 +14,13 @@ The video's folder D: `videos/_render-inbox/<name>` when that has a job.json (a 
    five versions of one: say two that sit squarely in the brief, one with more energy, one calmer, one wildcard.
    Avoid tracks whose tags say vocals, and anything that would sound like a sting of its own under talk.
 3. For each candidate: download its preview to D/music/preview-N.mp3 (`curl -sL "<lqmp3Url>" -o ...`), then
-   `music.py analyze --track D/music/preview-N.mp3`. It finds the track's drops (bar-aligned jumps in energy) and
+   `music.py analyze --track D/music/preview-N.mp3 --bpm <the BPM SearchRecordings lists>`. It finds the track's drops (bar-aligned jumps in energy) and
    prints `edit_input`: the EditRecording input that puts the best drop on the sting's hit and lasts the whole of edit
    A. If the top drop is in the last fifth of the track or weak (score under 1.3), try the next one with `--drop T`.
    Run EditRecording(id, edit_input), poll PollEditRecordingJob until COMPLETED, DownloadRecordingEdit, and save the
    WAV as D/music/cand-N.wav. `music.py check --file D/music/cand-N.wav` says where its beat lands against the hit
-   (within 60 ms is on; further off: redo the edit, or drop the candidate).
+   (within 60 ms is on; further off: redo the edit, or drop the candidate). Pass the same `--bpm` to `check`. When
+   analyze says it used librosa (hyperframes heard another tempo), sanity-check the drop by ear in the sample.
 4. Write D/music/candidates.json: {"N": {"id", "title", "artist", "bpm", "why"}} (why: one line on what it brings).
 5. `music.py samples`: the same 30 s of the video (hook, sting, the start of the body) under each candidate, at the
    levels the final mix uses -> D/music/samples/N.mp4 and D/MUSIC-REVIEW.html. Open the page for him (`open`) and

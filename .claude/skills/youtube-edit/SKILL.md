@@ -59,6 +59,7 @@ runs the tests. Check again after updating HyperFrames or moving the skill.
 | HyperFrames CLI | `npx hyperframes --version`, then `npx hyperframes doctor` | comes through npx; `doctor` lists anything else it wants |
 | FFmpeg and ffprobe, with `drawtext` | `ffmpeg -version`, then `ffmpeg -hide_banner -filters \| grep drawtext` | Mac: `brew install ffmpeg-full && brew unlink ffmpeg; brew link --force ffmpeg-full` (see the gotcha below); `winget install ffmpeg` (Windows), the package manager (Linux) |
 | Python 3 with numpy | `python3 -c "import numpy"` | `python3 -m pip install numpy` |
+| librosa (music timing: a second beat tracker for the music pass) | `python3 -c "import librosa"` with the pipeline's python3 (the one in `pipeline/config.sh`) | `python3 -m pip install librosa` (Homebrew Python: add `--user --break-system-packages`); install.sh tries it. Optional: without it music.py uses `hyperframes beats` alone |
 | auto-editor | `auto-editor --version` | `pip install auto-editor` or `brew install auto-editor` |
 | Parakeet, the transcriber `npx hyperframes transcribe --engine parakeet` uses | transcribe a 5 s WAV with `--engine parakeet --json` | `npx hyperframes models install parakeet` |
 | Kokoro, for the AI voiceover route (`npx hyperframes tts`) | `HYPERFRAMES_PYTHON=~/.venvs/kokoro/bin/python npx hyperframes tts "Test." -o t.wav` | Python 3.10 to 3.13 (onnxruntime has no 3.15 wheel): `uv venv ~/.venvs/kokoro --python 3.11 && VIRTUAL_ENV=~/.venvs/kokoro uv pip install kokoro-onnx soundfile`; export `HYPERFRAMES_PYTHON` |
@@ -883,7 +884,9 @@ differ enough to hide a quiet effect.
 
 **The music pass (the pipeline):** `scripts/music.py` and `pipeline/prompts/music.md`. Picked while the render runs:
 `plan` (the published timeline, the sting's hit, the 30 s window, edits A/B for over 5 min), five Epidemic candidates,
-`analyze` (beats from `hyperframes beats`, drops = bar-aligned energy jumps, 30 ms early windows; prints the
+`analyze` (beats from `hyperframes beats`; when that finds none, or a tempo that isn't Epidemic's listed BPM (nor
+half or double it, within 4%), librosa's beat tracker seeded with the listed BPM (`--bpm`, else `candidates.json`)
+decides; `MUSIC_BEATS=librosa|hyperframes` forces one. Drops = bar-aligned energy jumps, 30 ms early windows; prints the
 EditRecording input with `requiredRegionsAtOffsets` putting the drop on the hit), `check`, `samples` (the window,
 rendered in a symlinked copy of public/ so the 4K render isn't disturbed, or cut from the finished video) ->
 `MUSIC-REVIEW.html`; `render-mac.sh`'s `music` step mixes the pick after bookends (exit 10 = waiting for it): every

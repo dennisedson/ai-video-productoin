@@ -144,5 +144,5 @@ sting's hit, 30 s samples under the video, `MUSIC-REVIEW.html`) and wait for his
 -> `yt music <name> none`. The render waits for the pick at its end (awaiting-music), then mixes it in and delivers
 the music version, the no-music twin and `MUSIC.md`. Never in the work Mac's thread (its renders don't wait for music). Company software on the work Mac blocks file sharing and SSH to the home
 network, so its renders are handed off by hand: a bundle zip carried over Screen Sharing, rendered on the home Mac,
-the video carried back and imported (`yt import`). Devs:After Dark is edited and rendered on the home Mac only. When the
+the video carried back and imported (`yt import`). Devs:After Dark is edited and rendered on the home Mac only. The Devs:After Dark intro exploration is its own project in `../DAD-Intro/` (read its CLAUDE.md). When the
 skill changes ("save this to the skill"), commit it and push, so the other Mac gets it with `git pull`.

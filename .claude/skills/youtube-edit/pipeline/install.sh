@@ -39,6 +39,9 @@ PY=""; for p in "$USER_PY" $(which -a python3); do
   [ -n "$p" ] && "$p" -c "import numpy" 2>/dev/null && { PY="$("$p" -c 'import sys; print(sys.executable)')"; break; }
 done
 [ -n "$PY" ] || { echo "no python3 with numpy: python3 -m pip install numpy (or brew install numpy), then run this again"; exit 1; }
+# librosa: music.py's second beat tracker (optional; without it the music pass uses hyperframes beats alone)
+"$PY" -c "import librosa" 2>/dev/null || "$PY" -m pip install -q librosa 2>/dev/null || "$PY" -m pip install -q --user --break-system-packages librosa 2>/dev/null \
+  || echo "tip: '$PY' -m pip install librosa gives the music pass a second beat tracker"
 dirs=""; for c in "$PY" ffmpeg node auto-editor "$CLAUDE"; do d="$(dirname "$(command -v "$c" || echo "$c")")"; case ":$dirs:" in *":$d:"*) ;; *) dirs="${dirs:+$dirs:}$d" ;; esac; done
 pf="$(PATH="$dirs:$PATH" preflight)"; [ -z "$pf" ] || { echo "not ready: $pf"; exit 1; }
 cat > "$PIPE/config.sh" <<CFG

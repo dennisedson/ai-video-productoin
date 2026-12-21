@@ -4,11 +4,10 @@
   python3 music.py plan    --project DIR              the published timeline (sting, its hit, end card), the 30 s
                                                        sample window, how many Epidemic edits the length needs
                                                        -> music/plan.json
-  python3 music.py analyze --project DIR --track F [--drop T] [--edit A|B]
-                                                       a track's tempo, beats and its drops (bar-aligned rises in
-                                                       energy); prints the EditRecording input that puts the drop on
+  python3 music.py analyze --project DIR --track F [--drop T] [--edit A|B] [--bpm N]
+                                                       a track's tempo, beats and its drops (bar-aligned rises in energy); prints the EditRecording input that puts the drop on
                                                        the sting's hit (edit A) or fills the rest (edit B)
-  python3 music.py check   --project DIR --file F      where the beats of a finished edit land against the hit
+  python3 music.py check   --project DIR --file F [--bpm N]  where the beats of a finished edit land against the hit
   python3 music.py samples --project DIR              music/cand-N.wav (edit A of each candidate) under the same
                                                        30 s of the video -> music/samples/N.mp4 + MUSIC-REVIEW.html
   python3 music.py mix     --project DIR --pick N     the chosen bed (cand-N.wav, plus cand-N-b.wav when the video
@@ -36,6 +35,7 @@ ap.add_argument("--file")
 ap.add_argument("--drop", type=float, help="analyze: use this drop (seconds into the track) instead of the best one")
 ap.add_argument("--edit", default="A", choices=["A", "B"])
 ap.add_argument("--pick", type=int)
+ap.add_argument("--bpm", type=float, help="analyze/check: the BPM Epidemic lists (seeds librosa's beat tracker)")
 a = ap.parse_args()
 W = os.path.abspath(a.project.rstrip("/"))
 M = os.path.join(W, "music")
@@ -154,13 +154,60 @@ def plan():
 
 
 # ---- analysis ---------------------------------------------------------------------------------------------------
+def listed_bpm(f):
+    """The BPM Epidemic lists for a track: --bpm, else candidates.json's entry for a cand-N[-b].wav or preview-N.mp3."""
+    if a.bpm:
+        return a.bpm
+    m = re.search(r"(?:cand|preview)-(\d+)", os.path.basename(f))
+    if m:
+        c = (load(os.path.join(M, "candidates.json")) or {}).get(m.group(1), {})
+        try:
+            return float(c.get("bpm") or 0) or None
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def librosa_beats(f, hint=None):
+    """librosa's beat tracker, seeded with the listed BPM when known. None when librosa is not installed."""
+    try:
+        import numpy as np, librosa
+    except ImportError:
+        return None
+    sr, hop = 22050, 256
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", f, "-ac", "1", "-ar", str(sr), "-f", "f32le", "-"],
+                         capture_output=True).stdout
+    y = np.frombuffer(raw, dtype=np.float32)
+    if len(y) < 4 * sr:
+        return None
+    env = librosa.onset.onset_strength(y=y, sr=sr, hop_length=hop)
+    kw = {"start_bpm": hint} if hint else {}
+    tempo, fr = librosa.beat.beat_track(onset_envelope=env, sr=sr, hop_length=hop, trim=False, **kw)
+    bt = librosa.frames_to_time(fr, sr=sr, hop_length=hop)
+    return round(float(np.atleast_1d(tempo)[0]), 1), [round(float(t), 3) for t in bt]
+
+
 def beats_of(f):
+    """(bpm, beat times) from `hyperframes beats`. When that finds no beats, or a tempo that is not the BPM Epidemic
+    lists (nor half or double it, within 4%), librosa's tracker seeded with the listed BPM decides instead.
+    MUSIC_BEATS=librosa|hyperframes forces one."""
+    how, hint = os.environ.get("MUSIC_BEATS", "auto"), listed_bpm(f)
+    if how == "librosa":
+        lb = librosa_beats(f, hint)
+        if lb:
+            return lb
     r = run(["npx", "--yes", "hyperframes", "beats", f, "--json"])
     try:
         d = json.loads(r.stdout[r.stdout.index("{"):])
-        return float(d.get("bpm") or 0), [float(x) for x in d.get("beatTimes", [])]
+        hb = float(d.get("bpm") or 0), [float(x) for x in d.get("beatTimes", [])]
     except (ValueError, KeyError):
-        return 0.0, []
+        hb = 0.0, []
+    if how == "auto" and (not hb[1] or (hint and hb[0] and min(abs(hb[0] / hint - k) for k in (0.5, 1, 2)) > 0.04)):
+        lb = librosa_beats(f, hint)
+        if lb and lb[1]:
+            print("beats: hyperframes said %.1f BPM, listed %s; using librosa (%.1f)" % (hb[0], hint, lb[0]), file=sys.stderr)
+            return lb
+    return hb
 
 
 def energy(f, beats):
