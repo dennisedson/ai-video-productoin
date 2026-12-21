@@ -149,7 +149,8 @@ class Window(unittest.TestCase):
             f.write('<div id="stage" data-duration="20"><video id="bg" src="input-video.mp4" data-start="2" data-duration="18" '
                     'data-media-start="1.5"></video><img src="img/x.png"></div>')
         dst = P.window_public(pub, 10.0, 12.0, 30, os.path.join(d, "win", "public"))
-        html = open(os.path.join(dst, "index.html")).read()
+        with open(os.path.join(dst, "index.html")) as f:
+            html = f.read()
         src = re.search(r'src="(win/[^"]+)"', html).group(1)
         ms = float(re.search(r'data-media-start="([0-9.]+)"', html).group(1))
         self.assertTrue(os.path.isfile(os.path.join(dst, "img", "x.png")))

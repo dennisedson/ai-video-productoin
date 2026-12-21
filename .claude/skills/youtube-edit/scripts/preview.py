@@ -459,7 +459,7 @@ def mix_audio(pub, N, fps, out):
 def encoder_args():
     encs = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True).stdout
     if "h264_videotoolbox" in encs:
-        return ["-c:v", "h264_videotoolbox", "-b:v", "8M", "-profile:v", "high"]
+        return ["-c:v", "h264_videotoolbox", "-b:v", "5M", "-profile:v", "high"]
     return ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"]
 
 
@@ -632,10 +632,9 @@ def main():
         src_pub = pub
         if s > 0 or e < N:
             src_pub = window_public(pub, s / fps, e / fps, fps, os.path.join(C, "window", "public"))
-        cmd = HF + ["render", src_pub, "--quality", a.quality, "--workers", str(a.workers), "--keyframe-interval", "1",
-                    "--frames-cache-dir", "off", "-o", tmp]
-        if s > 0 or e < N:
-            cmd += ["--start", "%.6f" % (s / fps), "--end", "%.6f" % (e / fps)]
+        cmd = HF + ["render", src_pub, "--quality", a.quality, "--workers", str(a.workers), "--keyframe-interval", "1", "-o", tmp]
+        if s > 0 or e < N:                             # a window's cut-down videos aren't worth keeping in the frame cache
+            cmd += ["--start", "%.6f" % (s / fps), "--end", "%.6f" % (e / fps), "--frames-cache-dir", "off"]
         env = dict(os.environ)
         if (e - s) / fps > 120:
             env.setdefault("PRODUCER_STREAMING_ENCODE_MAX_DURATION_SECONDS", "3600")
@@ -726,7 +725,7 @@ def main():
     for f in os.listdir(os.path.join(C, "chunks")):
         if f not in chunks:
             os.remove(os.path.join(C, "chunks", f))
-    for p in parts + [joined]:
+    for p in parts + [joined, audio]:
         os.remove(p)
     report = {"at": time.strftime("%Y-%m-%d %H:%M:%S"), "frames": N, "fps": fps, "full": not cache,
               "why_full": why_full, "rendered": [[round(s / fps, 3), round(e / fps, 3)] for s, e in ren],
