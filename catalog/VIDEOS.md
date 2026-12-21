@@ -70,3 +70,241 @@ One entry per video: what it covers, where it lives, what it links to. Written b
 - **Links used:** [Create a free HubSpot developer account](https://app.hubspot.com/signup-hubspot/developers), [Get the HubSpot connector for Claude](https://www.hubspot.com/claude/connector), [Get the free HubSpot CRM](https://www.hubspot.com/products/crm), [HubSpot MCP server: connect your AI tools](https://developers.hubspot.com/ai-tools/mcp), [Import records into HubSpot (docs)](https://knowledge.hubspot.com/import-and-export/import-records-for-a-single-object), [Join the HubSpot builder and developer community](https://developers.hubspot.com/community), [Read the guide: How to Set Up a Working CRM in 3 Days With HubSpot and Claude](https://developers.hubspot.com/blog/how-to-set-up-a-working-crm-in-3-days-with-hubspot-and-claude), [Read the walkthrough: HubSpot's CRM is going headless (blog)](https://developers.hubspot.com/blog/hubspots-crm-is-going-headless-now-choose-your-own-adventure), [Set up and manage pipelines in HubSpot (docs)](https://knowledge.hubspot.com/object-settings/set-up-and-customize-pipelines), [Set up and use the HubSpot connector for Claude (docs)](https://knowledge.hubspot.com/integrations/set-up-and-use-the-hubspot-connector-for-claude), [Set up pipeline automations in HubSpot (docs)](https://knowledge.hubspot.com/object-settings/set-up-pipeline-automations-for-objects), [Subscribe to HubSpot Developers](https://www.youtube.com/@HubSpotDevelopers?sub_confirmation=1)
 - **Related:** final-agents-2-full-4k, agentcli
 <!-- /video:caitlin-3day-crm -->
+
+<!-- video:12-days-01-social-posts -->
+### Create and Schedule HubSpot Social Posts from Claude or ChatGPT | 12 Days of HubSpot Headless
+
+- **Slug:** `12-days-01-social-posts` · **Channel:** HubSpot Developers · **Series:** 12 Days of HubSpot Headless, HubSpot Is Going Headless
+- **Status:** drafted, not published
+- **YouTube:** (not published yet)
+- **Published:** -
+- **Length:** 02:53
+- **Summary:** Create, preview, publish, and measure HubSpot social posts without leaving your AI chat.
+- **Audience:** -
+- **Topics:** HubSpot social media, schedule social posts with AI, HubSpot Claude connector, HubSpot ChatGPT connector, HubSpot MCP server, social media scheduling
+- **Questions it answers:**
+- **Chapters:**
+- **Links used:** [12 Days of HubSpot Headless playlist](https://www.youtube.com/playlist?list=PLS69Cwom-vKo), [HubSpot Headless (MCP server)](https://developers.hubspot.com/ai-tools/mcp)
+- **Related:** -
+<!-- /video:12-days-01-social-posts -->
+
+<!-- video:12-days-02-search-communications -->
+### Search HubSpot Call Transcripts, Emails, and Notes with AI | 12 Days of HubSpot Headless
+
+- **Slug:** `12-days-02-search-communications` · **Channel:** HubSpot Developers · **Series:** 12 Days of HubSpot Headless, HubSpot Is Going Headless
+- **Status:** drafted, not published
+- **YouTube:** (not published yet)
+- **Published:** -
+- **Length:** 02:35
+- **Summary:** Ask your AI tool what a customer said and get the answer from your HubSpot calls, meetings, emails, and notes.
+- **Audience:** -
+- **Topics:** HubSpot call transcripts, search call transcripts with AI, HubSpot conversation intelligence, HubSpot Claude connector, HubSpot ChatGPT connector, HubSpot Breeze
+- **Questions it answers:**
+- **Chapters:**
+- **Links used:** [12 Days of HubSpot Headless playlist](https://www.youtube.com/playlist?list=PLS69Cwom-vKo), [HubSpot Headless (MCP server)](https://developers.hubspot.com/ai-tools/mcp)
+- **Related:** -
+<!-- /video:12-days-02-search-communications -->
+
+<!-- video:12-days-03-schema -->
+### Create HubSpot Custom Objects, Properties, and Pipelines with AI | 12 Days of HubSpot Headless
+
+- **Slug:** `12-days-03-schema` · **Channel:** HubSpot Developers · **Series:** 12 Days of HubSpot Headless, HubSpot Is Going Headless
+- **Status:** drafted, not published
+- **YouTube:** (not published yet)
+- **Published:** -
+- **Length:** 02:39
+- **Summary:** Set up your HubSpot data model in one conversation with any AI tool that supports MCP.
+- **Audience:** -
+- **Topics:** HubSpot custom objects, HubSpot properties, HubSpot pipelines, HubSpot data model, HubSpot association labels, HubSpot MCP server
+- **Questions it answers:**
+- **Chapters:**
+- **Links used:** [12 Days of HubSpot Headless playlist](https://www.youtube.com/playlist?list=PLS69Cwom-vKo), [HubSpot Headless (MCP server)](https://developers.hubspot.com/ai-tools/mcp)
+- **Related:** -
+<!-- /video:12-days-03-schema -->
+
+<!-- video:12-days-04-reports -->
+### Generate and Save Live HubSpot Reports Inside Claude | 12 Days of HubSpot Headless
+
+- **Slug:** `12-days-04-reports` · **Channel:** HubSpot Developers · **Series:** 12 Days of HubSpot Headless, HubSpot Is Going Headless
+- **Status:** drafted, not published
+- **YouTube:** (not published yet)
+- **Published:** -
+- **Length:** 02:21
+- **Summary:** Build HubSpot reports from a Claude chat that stay connected to your CRM data and update on their own.
+- **Audience:** -
+- **Topics:** HubSpot reports, HubSpot reporting with AI, HubSpot dashboards, Claude reports, HubSpot Claude connector, HubSpot MCP server
+- **Questions it answers:**
+- **Chapters:**
+- **Links used:** [12 Days of HubSpot Headless playlist](https://www.youtube.com/playlist?list=PLS69Cwom-vKo), [HubSpot Headless (MCP server)](https://developers.hubspot.com/ai-tools/mcp)
+- **Related:** -
+<!-- /video:12-days-04-reports -->
+
+<!-- video:12-days-05-import-contacts -->
+### Clean Up and Import Contacts into HubSpot with Claude or ChatGPT | 12 Days of HubSpot Headless
+
+- **Slug:** `12-days-05-import-contacts` · **Channel:** HubSpot Developers · **Series:** 12 Days of HubSpot Headless, HubSpot Is Going Headless
+- **Status:** drafted, not published
+- **YouTube:** (not published yet)
+- **Published:** -
+- **Length:** 03:43
+- **Summary:** Hand messy contact data to Claude or ChatGPT and import it into HubSpot in one chat.
+- **Audience:** -
+- **Topics:** HubSpot import contacts, clean CRM data with AI, HubSpot data import, dedupe contacts, HubSpot Claude connector, HubSpot ChatGPT connector
+- **Questions it answers:**
+- **Chapters:**
+- **Links used:** [12 Days of HubSpot Headless playlist](https://www.youtube.com/playlist?list=PLS69Cwom-vKo), [HubSpot Headless (MCP server)](https://developers.hubspot.com/ai-tools/mcp)
+- **Related:** -
+<!-- /video:12-days-05-import-contacts -->
+
+<!-- video:12-days-06-audit-log -->
+### Ask Claude or ChatGPT Who Changed What in Your HubSpot Account | 12 Days of HubSpot Headless
+
+- **Slug:** `12-days-06-audit-log` · **Channel:** HubSpot Developers · **Series:** 12 Days of HubSpot Headless, HubSpot Is Going Headless
+- **Status:** drafted, not published
+- **YouTube:** (not published yet)
+- **Published:** -
+- **Length:** 02:44
+- **Summary:** Get answers from your HubSpot audit log in plain language from Claude, ChatGPT, or another HubSpot MCP connector.
+- **Audience:** -
+- **Topics:** HubSpot audit log, HubSpot admin, HubSpot security, account activity, HubSpot Claude connector, HubSpot ChatGPT connector
+- **Questions it answers:**
+- **Chapters:**
+- **Links used:** [12 Days of HubSpot Headless playlist](https://www.youtube.com/playlist?list=PLS69Cwom-vKo), [HubSpot Headless (MCP server)](https://developers.hubspot.com/ai-tools/mcp)
+- **Related:** -
+<!-- /video:12-days-06-audit-log -->
+
+<!-- video:12-days-07-marketing-campaigns -->
+### Plan, Launch, and Measure a HubSpot Marketing Campaign from Claude | 12 Days of HubSpot Headless
+
+- **Slug:** `12-days-07-marketing-campaigns` · **Channel:** HubSpot Developers · **Series:** 12 Days of HubSpot Headless, HubSpot Is Going Headless
+- **Status:** drafted, not published
+- **YouTube:** (not published yet)
+- **Published:** -
+- **Length:** 04:23
+- **Summary:** Run a full HubSpot marketing campaign from Claude: build it, launch it, measure it, and improve it.
+- **Audience:** -
+- **Topics:** HubSpot marketing campaigns, AI marketing campaign, HubSpot landing pages, HubSpot campaign attribution, HubSpot Claude connector, HubSpot MCP server
+- **Questions it answers:**
+- **Chapters:**
+- **Links used:** [12 Days of HubSpot Headless playlist](https://www.youtube.com/playlist?list=PLS69Cwom-vKo), [HubSpot Headless (MCP server)](https://developers.hubspot.com/ai-tools/mcp)
+- **Related:** -
+<!-- /video:12-days-07-marketing-campaigns -->
+
+<!-- video:12-days-08-marketing-email -->
+### Create, Edit, and Analyze HubSpot Marketing Emails with AI | 12 Days of HubSpot Headless
+
+- **Slug:** `12-days-08-marketing-email` · **Channel:** HubSpot Developers · **Series:** 12 Days of HubSpot Headless, HubSpot Is Going Headless
+- **Status:** drafted, not published
+- **YouTube:** (not published yet)
+- **Published:** -
+- **Length:** 04:07
+- **Summary:** Draft, edit, and check the results of HubSpot marketing emails from a conversation with your AI tool.
+- **Audience:** -
+- **Topics:** HubSpot marketing email, AI email marketing, HubSpot email analytics, write marketing emails with AI, HubSpot Claude connector, HubSpot ChatGPT connector
+- **Questions it answers:**
+- **Chapters:**
+- **Links used:** [12 Days of HubSpot Headless playlist](https://www.youtube.com/playlist?list=PLS69Cwom-vKo), [HubSpot Headless (MCP server)](https://developers.hubspot.com/ai-tools/mcp)
+- **Related:** -
+<!-- /video:12-days-08-marketing-email -->
+
+<!-- video:12-days-09-buyer-intent -->
+### Use HubSpot Buyer Intent Signals in Claude | 12 Days of HubSpot Headless
+
+- **Slug:** `12-days-09-buyer-intent` · **Channel:** HubSpot Developers · **Series:** 12 Days of HubSpot Headless, HubSpot Is Going Headless
+- **Status:** drafted, not published
+- **YouTube:** (not published yet)
+- **Published:** -
+- **Length:** 02:55
+- **Summary:** Bring HubSpot buyer intent signals into Claude and turn them into notes, sales angles, and target account lists.
+- **Audience:** -
+- **Topics:** HubSpot buyer intent, intent signals, HubSpot intent data, account-based marketing, ABM, target account list
+- **Questions it answers:**
+- **Chapters:**
+- **Links used:** [12 Days of HubSpot Headless playlist](https://www.youtube.com/playlist?list=PLS69Cwom-vKo), [HubSpot Headless (MCP server)](https://developers.hubspot.com/ai-tools/mcp)
+- **Related:** -
+<!-- /video:12-days-09-buyer-intent -->
+
+<!-- video:12-days-10-muse -->
+### Use HubSpot from Your Desk, Car, and Smart Glasses with Muse | 12 Days of HubSpot Headless
+
+- **Slug:** `12-days-10-muse` · **Channel:** HubSpot Developers · **Series:** 12 Days of HubSpot Headless, HubSpot Is Going Headless
+- **Status:** drafted, not published
+- **YouTube:** (not published yet)
+- **Published:** -
+- **Length:** 05:55
+- **Summary:** See the HubSpot connector for Meta’s Muse at work in three places: your computer, your car, and your smart glasses.
+- **Audience:** -
+- **Topics:** HubSpot Muse connector, Meta Muse, HubSpot mobile, HubSpot CarPlay, smart glasses AI, voice AI CRM
+- **Questions it answers:**
+- **Chapters:**
+- **Links used:** [12 Days of HubSpot Headless playlist](https://www.youtube.com/playlist?list=PLS69Cwom-vKo), [HubSpot Headless (MCP server)](https://developers.hubspot.com/ai-tools/mcp)
+- **Related:** -
+<!-- /video:12-days-10-muse -->
+
+<!-- video:12-days-11-chatgpt-ads -->
+### Create a ChatGPT Ad Campaign with HubSpot from One Chat | 12 Days of HubSpot Headless
+
+- **Slug:** `12-days-11-chatgpt-ads` · **Channel:** HubSpot Developers · **Series:** 12 Days of HubSpot Headless, HubSpot Is Going Headless
+- **Status:** drafted, not published
+- **YouTube:** (not published yet)
+- **Published:** -
+- **Length:** 02:02
+- **Summary:** Build and launch a ChatGPT ad campaign with HubSpot, including the landing page, form, files, and creative, from a single chat.
+- **Audience:** -
+- **Topics:** ChatGPT ads, advertise on ChatGPT, HubSpot ads, AI search advertising, HubSpot landing page, lead generation
+- **Questions it answers:**
+- **Chapters:**
+- **Links used:** [12 Days of HubSpot Headless playlist](https://www.youtube.com/playlist?list=PLS69Cwom-vKo), [HubSpot Headless (MCP server)](https://developers.hubspot.com/ai-tools/mcp)
+- **Related:** -
+<!-- /video:12-days-11-chatgpt-ads -->
+
+<!-- video:12-days-12-sequences -->
+### Build HubSpot Sequences and Enroll Contacts from Claude | 12 Days of HubSpot Headless
+
+- **Slug:** `12-days-12-sequences` · **Channel:** HubSpot Developers · **Series:** 12 Days of HubSpot Headless, HubSpot Is Going Headless
+- **Status:** drafted, not published
+- **YouTube:** (not published yet)
+- **Published:** -
+- **Length:** 05:51
+- **Summary:** Set up and launch a HubSpot sequence from Claude, from sales templates to enrolled contacts, in one chat.
+- **Audience:** -
+- **Topics:** HubSpot sequences, sales sequences with AI, HubSpot sales templates, sales outreach automation, enroll contacts, HubSpot Claude connector
+- **Questions it answers:**
+- **Chapters:**
+- **Links used:** [12 Days of HubSpot Headless playlist](https://www.youtube.com/playlist?list=PLS69Cwom-vKo), [HubSpot Headless (MCP server)](https://developers.hubspot.com/ai-tools/mcp)
+- **Related:** -
+<!-- /video:12-days-12-sequences -->
+
+<!-- video:12-days-13-workflows -->
+### Build and Edit HubSpot Workflows from Claude | 12 Days of HubSpot Headless
+
+- **Slug:** `12-days-13-workflows` · **Channel:** HubSpot Developers · **Series:** 12 Days of HubSpot Headless, HubSpot Is Going Headless
+- **Status:** drafted, not published
+- **YouTube:** (not published yet)
+- **Published:** -
+- **Length:** 05:04
+- **Summary:** Read, build, and edit HubSpot workflows in plain language from Claude.
+- **Audience:** -
+- **Topics:** HubSpot workflows, HubSpot automation, build workflows with AI, marketing automation, HubSpot Claude connector, HubSpot MCP server
+- **Questions it answers:**
+- **Chapters:**
+- **Links used:** [12 Days of HubSpot Headless playlist](https://www.youtube.com/playlist?list=PLS69Cwom-vKo), [HubSpot Headless (MCP server)](https://developers.hubspot.com/ai-tools/mcp)
+- **Related:** -
+<!-- /video:12-days-13-workflows -->
+
+<!-- video:12-days-14-credits -->
+### Track Intent Signals and Spend HubSpot Credits from Claude | 12 Days of HubSpot Headless
+
+- **Slug:** `12-days-14-credits` · **Channel:** HubSpot Developers · **Series:** 12 Days of HubSpot Headless, HubSpot Is Going Headless
+- **Status:** drafted, not published
+- **YouTube:** (not published yet)
+- **Published:** -
+- **Length:** 02:43
+- **Summary:** Choose which companies to track for intent signals and approve HubSpot Credits spend, all from Claude.
+- **Audience:** -
+- **Topics:** HubSpot Credits, HubSpot buyer intent, intent signals, track companies, custom intent signals, ideal customer profile
+- **Questions it answers:**
+- **Chapters:**
+- **Links used:** [12 Days of HubSpot Headless playlist](https://www.youtube.com/playlist?list=PLS69Cwom-vKo), [HubSpot Headless (MCP server)](https://developers.hubspot.com/ai-tools/mcp)
+- **Related:** -
+<!-- /video:12-days-14-credits -->

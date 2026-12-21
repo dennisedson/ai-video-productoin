@@ -12,7 +12,7 @@
 
 The options are metadata.json's "thumbnail": {"options": [{"headline": "Claude runs|my CRM", "key": "Claude",
 "eyebrow": "HubSpot Is Going Headless", "t": 41.2}, ...]}: "|" breaks the line, "key" is the one word in the accent
-colour, "face" (optional) a headshot instead of a frame ("dennis.jpg": the video's folder first, for a guest, then
+colour, "face" (optional) a headshot instead of a frame ("none": no person, the headline alone; "dennis.jpg": the video's folder first, for a guest, then
 shared/img/headshots/; "frame" for the video; default: the profile's thumbnail/config.json "face", else "frame"; a PNG
 that is already cut out is used as it is), "t" the frame on the transcript's clock (the flat cut for an edited video, the video itself for a
 metadata-only one). The frame comes from the 4K camera file for an edited video (cut-map.json maps the time; the
@@ -231,6 +231,10 @@ if a.cmd == "page":
 # ---- render ---------------------------------------------------------------------------------------------------------
 opts = options()
 if not opts:
+    prov = ((load(os.path.join(Y, "metadata.json"), {}) or {}).get("thumbnail") or {}).get("provided")
+    if prov:
+        print("nothing to redraw: this video uses its finished thumbnail youtube/%s (add options in metadata.json to draw others)" % prov)
+        sys.exit(0)
     sys.exit("metadata.json has no thumbnail options yet")
 if not os.path.isfile(TPL):
     print("the %s profile has no thumbnail template: no thumbnails" % PROFILE); sys.exit(3)
@@ -239,38 +243,41 @@ made = 0
 for i, o in opts:
     work = os.path.join(Y, "thumb-work-%d" % i); shutil.rmtree(work, ignore_errors=True); os.makedirs(work)
     want = (o.get("face") or default_face()).strip()
-    frame = os.path.join(work, "frame.png")
-    if want != "frame":                                   # a headshot instead of a frame from the video
-        hs = face_file(want)
-        if not hs:
-            print("thumbnail %d: no headshot %s (looked in the video's folder and shared/img/headshots/)" % (i, want)); continue
-        run(["ffmpeg", "-y", "-v", "error", "-i", hs, "-frames:v", "1", frame], quiet=True)   # any format -> PNG, alpha kept
-        if not os.path.isfile(frame) and sys.platform == "darwin":                            # HEIC: sips reads it
-            run(["sips", "-s", "format", "png", hs, "--out", frame], quiet=True)
+    if want == "none":                                    # no person: the headline alone on the brand background
+        mode, d = "none", stage_page(i, o, None, "none")
     else:
-        src, st, vf = full_frame_source(float(o.get("t", 0)))
-        run(["ffmpeg", "-y", "-v", "error", "-ss", "%.3f" % st, "-i", src, "-frames:v", "1"] + (["-vf", vf] if vf else []) + [frame])
-    if not os.path.isfile(frame):
-        print("thumbnail %d: no face image (%s)" % (i, want if want != "frame" else "frame at %.1f s" % float(o.get("t", 0)))); continue
-    mode, face = "photo", frame                           # the cutout, if remove-background manages it
-    matte, cut = os.path.join(work, "matte.png"), os.path.join(work, "face.png")
-    has_alpha = lambda f: bool(re.search(r"rgba|bgra|argb|abgr|yuva|ya8|ya16|gbrap", run(["ffprobe", "-v", "error",
-        "-show_entries", "stream=pix_fmt", "-of", "csv=p=0", f], quiet=True).stdout)) if os.path.isfile(f) else False
-    if want != "frame" and has_alpha(frame) and _transparent_edges(frame):
-        shutil.copy(frame, matte); r = subprocess.CompletedProcess([], 0)           # already cut out
-    else:
-        r = run(["npx", "--yes", "hyperframes", "remove-background", frame, "-o", matte])
-    pf = run(["ffprobe", "-v", "error", "-show_entries", "stream=pix_fmt", "-of", "csv=p=0", matte], quiet=True).stdout if os.path.isfile(matte) else ""
-    if r.returncode == 0 and re.search(r"rgba|bgra|argb|abgr|yuva|ya8|ya16|gbrap", pf):   # it has an alpha channel
-        bb = run(["ffmpeg", "-v", "info", "-i", matte, "-vf", "alphaextract,bbox=min_val=40", "-f", "null", "-"], quiet=True).stderr
-        m = re.findall(r"x1:(\d+) x2:(\d+) y1:(\d+) y2:(\d+)", bb)
-        if m:                                             # crop to the person, so the template can stand them in the frame
-            x1, x2, y1, y2 = (int(v) for v in m[-1])
-            if (x2 - x1) > 200 and (y2 - y1) > 300:
-                run(["ffmpeg", "-y", "-v", "error", "-i", matte, "-vf", "crop=%d:%d:%d:%d" % (x2 - x1 + 1, y2 - y1 + 1, x1, y1), cut], quiet=True)
-                if os.path.isfile(cut):
-                    mode, face = "cutout", cut
-    d = stage_page(i, o, face, mode)
+        frame = os.path.join(work, "frame.png")
+        if want != "frame":                                   # a headshot instead of a frame from the video
+            hs = face_file(want)
+            if not hs:
+                print("thumbnail %d: no headshot %s (looked in the video's folder and shared/img/headshots/)" % (i, want)); continue
+            run(["ffmpeg", "-y", "-v", "error", "-i", hs, "-frames:v", "1", frame], quiet=True)   # any format -> PNG, alpha kept
+            if not os.path.isfile(frame) and sys.platform == "darwin":                            # HEIC: sips reads it
+                run(["sips", "-s", "format", "png", hs, "--out", frame], quiet=True)
+        else:
+            src, st, vf = full_frame_source(float(o.get("t", 0)))
+            run(["ffmpeg", "-y", "-v", "error", "-ss", "%.3f" % st, "-i", src, "-frames:v", "1"] + (["-vf", vf] if vf else []) + [frame])
+        if not os.path.isfile(frame):
+            print("thumbnail %d: no face image (%s)" % (i, want if want != "frame" else "frame at %.1f s" % float(o.get("t", 0)))); continue
+        mode, face = "photo", frame                           # the cutout, if remove-background manages it
+        matte, cut = os.path.join(work, "matte.png"), os.path.join(work, "face.png")
+        has_alpha = lambda f: bool(re.search(r"rgba|bgra|argb|abgr|yuva|ya8|ya16|gbrap", run(["ffprobe", "-v", "error",
+            "-show_entries", "stream=pix_fmt", "-of", "csv=p=0", f], quiet=True).stdout)) if os.path.isfile(f) else False
+        if want != "frame" and has_alpha(frame) and _transparent_edges(frame):
+            shutil.copy(frame, matte); r = subprocess.CompletedProcess([], 0)           # already cut out
+        else:
+            r = run(["npx", "--yes", "hyperframes", "remove-background", frame, "-o", matte])
+        pf = run(["ffprobe", "-v", "error", "-show_entries", "stream=pix_fmt", "-of", "csv=p=0", matte], quiet=True).stdout if os.path.isfile(matte) else ""
+        if r.returncode == 0 and re.search(r"rgba|bgra|argb|abgr|yuva|ya8|ya16|gbrap", pf):   # it has an alpha channel
+            bb = run(["ffmpeg", "-v", "info", "-i", matte, "-vf", "alphaextract,bbox=min_val=40", "-f", "null", "-"], quiet=True).stderr
+            m = re.findall(r"x1:(\d+) x2:(\d+) y1:(\d+) y2:(\d+)", bb)
+            if m:                                             # crop to the person, so the template can stand them in the frame
+                x1, x2, y1, y2 = (int(v) for v in m[-1])
+                if (x2 - x1) > 200 and (y2 - y1) > 300:
+                    run(["ffmpeg", "-y", "-v", "error", "-i", matte, "-vf", "crop=%d:%d:%d:%d" % (x2 - x1 + 1, y2 - y1 + 1, x1, y1), cut], quiet=True)
+                    if os.path.isfile(cut):
+                        mode, face = "cutout", cut
+        d = stage_page(i, o, face, mode)
     big, small = os.path.join(Y, "thumbnail-%d.jpg" % i), os.path.join(Y, "thumbnail-%d-mobile.jpg" % i)
     snap = os.path.join(work, "snap")                     # one still at 2x density: 3840x2160, same layout
     run(["npx", "--yes", "hyperframes", "snapshot", d, "--at", "0.2", "--no-end", "--zoom", "0,0,1920,1080", "--zoom-scale", "2", "-o", snap])

@@ -37,3 +37,14 @@ When he picks ("music 3 for <name>", "the third one"):
   should hold for every video.
 
 Keep the replies short: the five picks, the page, then what started.
+
+**One track for a series** ("music for the 12 Days series", "the same track for all of them"): the videos share one
+Epidemic recording, each edited to its own length and its own sting hit.
+- Do steps 1-5 for the series' first video only (its job folder, or `videos/<name>`), and say that the pick is for the
+  whole series.
+- On his pick, for every other video in the series (catalog/series/<slug>.json "parts", the ones whose job folder or
+  project is here): `music.py plan`, download the same track's preview, `music.py analyze --track ...` against that
+  video's plan, EditRecording, `music.py check`, save as D/music/cand-1.wav (and cand-1-b.wav when its plan has an
+  edit B), write D/music/candidates.json with that one entry, then `yt music <name> 1`. Then the first video:
+  `yt music <first> N`.
+- Report the videos done and any whose edit missed its hit (redo with the next drop, or tell him).

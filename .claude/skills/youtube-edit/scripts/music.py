@@ -297,8 +297,12 @@ def window_video(p):
         if e - s < 0.05:
             return
         o = os.path.join(M, "w%d.mp4" % k); k += 1
-        r = run(["npx", "--yes", "hyperframes", "render", src, "--start", "%.3f" % s, "--end", "%.3f" % e, "--quality", "draft",
-                 "--workers", "1", "-o", o], quiet=False)
+        if "conform" in (load(os.path.join(W, "render.json"), {}) or {}):   # a finished video: its draft on the background
+            r = run(["python3", os.path.join(SK, "scripts", "conform.py"), "--project", W, "--res", "1920x1080",
+                     "--range", "%.3f" % s, "%.3f" % e, "--out", o], quiet=False)
+        else:
+            r = run(["npx", "--yes", "hyperframes", "render", src, "--start", "%.3f" % s, "--end", "%.3f" % e, "--quality", "draft",
+                     "--workers", "1", "-o", o], quiet=False)
         if r.returncode != 0 or not os.path.isfile(o):
             sys.exit("the sample window's render failed (%.1f-%.1f s)" % (s, e))
         parts.append(o)

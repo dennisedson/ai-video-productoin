@@ -11,7 +11,9 @@
 #    "card": "48,48,1232,2112", "face_windows": "0-34.9,64.4-78.4,228-",   # tutorial layout: blank face-card check (optional)
 #    "bookends": {"intro": {"at": 7.5, "resume": 7.6, "eyebrow": "...", "title": "..."}, "outro": {"next": "..."}},   # optional
 #    "deliver": "~/Movies/YouTube Renders/agents"}
-# Steps (resume any with --from): flatcut facecrop compose check render tags loudness verify card bookends music deliver
+# Steps (resume any with --from): flatcut facecrop conform compose check render tags loudness verify card bookends music deliver
+# conform: with "conform" in render.json (a finished video someone else made), conform.py sets public/input-video.mp4
+# on the profile's background as output-4k.mp4, in place of compose, check, render and tags.
 # music: the bed picked from the music pass (music.py), mixed onto the finished video, the no-music twin kept;
 # with the pass on and nothing picked yet it stops with exit 10 (awaiting music): resume with --from music.
 # With "bookends" (a profile with intro/outro templates), the delivered file is <name>-full-4k.mp4: the sting cut in,
@@ -41,7 +43,7 @@ WORKERS="$(cfg workers 1)"; BITRATE="$(cfg bitrate 45M)"; MIN_MBPS="$(cfg min_mb
 CARD="$(cfg card)"; WINDOWS="$(cfg face_windows)"; DELIVER="$(cfg deliver "$HOME/Movies/YouTube Renders/$NAME")"
 DELIVER="${DELIVER/#\~/$HOME}"
 LOG="$W/render.log"
-STEPS="flatcut facecrop compose check render tags loudness verify card bookends music deliver"
+STEPS="flatcut facecrop conform compose check render tags loudness verify card bookends music deliver"
 if [ -n "$FROM" ]; then
   case " $STEPS " in *" $FROM "*) ;; *) echo "--from must be one of: $STEPS"; exit 2 ;; esac
 fi
@@ -78,15 +80,22 @@ if [ -n "$FACE_CROP" ]; then
 else
   [ "$started" = 0 ] && [ "$FROM" = facecrop ] && started=1
 fi
-step compose "compose.py (storyboard -> public/index.html)" -- \
-  python3 "$SK/scripts/compose.py" --spec "$W/storyboard.json" --out "$W/public" --shared "$SHARED"
-step check "hyperframes check" -- npx hyperframes check "$W/public"
-step render "4K render, $WORKERS worker(s), $BITRATE" -- \
-  env PRODUCER_BROWSER_GPU_MODE=hardware NODE_OPTIONS=--max-old-space-size=8192 \
-  npx hyperframes render "$W/public" --resolution 4k --video-bitrate "$BITRATE" --gpu --workers "$WORKERS" -o "$W/output-4k-raw.mp4"
-step tags "BT.709 tags (lossless remux)" -- \
-  ffmpeg -y -v error -i "$W/output-4k-raw.mp4" -c copy -color_primaries bt709 -color_trc bt709 -colorspace bt709 -color_range tv \
-    -movflags +write_colr+faststart "$W/output-4k.mp4"
+if python3 -c 'import json,sys; sys.exit(0 if "conform" in json.load(open(sys.argv[1])) else 1)' "$W/render.json"; then
+  step conform "the finished video on the profile's background, 4K 16:9 (conform.py)" -- \
+    python3 "$SK/scripts/conform.py" --project "$W"
+  for s_ in compose check render tags; do [ "$started" = 0 ] && [ "$FROM" = "$s_" ] && started=1; done
+else
+  [ "$started" = 0 ] && [ "$FROM" = conform ] && started=1
+  step compose "compose.py (storyboard -> public/index.html)" -- \
+    python3 "$SK/scripts/compose.py" --spec "$W/storyboard.json" --out "$W/public" --shared "$SHARED"
+  step check "hyperframes check" -- npx hyperframes check "$W/public"
+  step render "4K render, $WORKERS worker(s), $BITRATE" -- \
+    env PRODUCER_BROWSER_GPU_MODE=hardware NODE_OPTIONS=--max-old-space-size=8192 \
+    npx hyperframes render "$W/public" --resolution 4k --video-bitrate "$BITRATE" --gpu --workers "$WORKERS" -o "$W/output-4k-raw.mp4"
+  step tags "BT.709 tags (lossless remux)" -- \
+    ffmpeg -y -v error -i "$W/output-4k-raw.mp4" -c copy -color_primaries bt709 -color_trc bt709 -colorspace bt709 -color_range tv \
+      -movflags +write_colr+faststart "$W/output-4k.mp4"
+fi
 if [ "$DRY" = 0 ] && { [ "$started" = 1 ] || [ "$FROM" = loudness ]; }; then
   python3 -c 'import json,sys; json.dump({"project": sys.argv[1], "loudness": -14, "segments": [{"name": sys.argv[1], "file": "output-4k.mp4"}]}, open(sys.argv[2], "w"), indent=1)' \
     "$NAME" "$W/assembly-render.json"

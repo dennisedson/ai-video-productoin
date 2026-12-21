@@ -36,7 +36,8 @@
  "drive": {
   "root": "Shared drives/Builder Relations Team/Builder Growth/Content/Video Content",
   "series": {
-   "hubspot-headless": "headless"
+   "hubspot-headless": "headless",
+   "12-days-of-hubspot-headless": "headless"
   },
   "note": "yt drive NAME copies the finished video, thumbnails, captions and YOUTUBE.md to <root>/<year>/<month>/<series>/ (Drive for desktop). DRIVE_ROOT in pipeline/config.sh overrides the path on a Mac whose Drive sits elsewhere."
  },

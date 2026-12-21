@@ -83,6 +83,9 @@ def reviews(name):
     meta = core._read(os.path.join(w, "youtube", "metadata.json"), {}) or {}
     thumbs = sorted(f for f in os.listdir(os.path.join(w, "youtube"))
                     if re.match(r"^thumbnail-\d+\.jpg$", f)) if os.path.isdir(os.path.join(w, "youtube")) else []
+    provided = (meta.get("thumbnail") or {}).get("provided") or ""   # a finished thumbnail that came with the video: first
+    if provided and os.path.isfile(os.path.join(w, "youtube", provided)):
+        thumbs = [provided] + thumbs
     variants = sorted(os.listdir(os.path.join(w, "review", "variants"))) if os.path.isdir(os.path.join(w, "review", "variants")) else []
     return {
         "A": {"video": rel("review/cut-review.mp4"), "stills": ["snaps/" + s for s in snaps if s.startswith(("grade", "screen"))],
@@ -583,7 +586,16 @@ def pick(name, what, index):
         t = m.get("titles", [])
         m["titles"] = [t[index]] + [x for i, x in enumerate(t) if i != index]
     else:
-        o = m.get("thumbnail", {}).get("options", [])
+        th = m.setdefault("thumbnail", {})
+        provided = th.get("provided") or ""
+        if provided and os.path.isfile(os.path.join(os.path.dirname(p), provided)):
+            if index == 0:                                 # the finished thumbnail: it's already the one used
+                return
+            th.pop("provided"); core._write(p, m)          # a drawn one instead: the finished one is no longer used
+            index -= 1
+        o = th.get("options", [])
+        if not 0 <= index < len(o):
+            raise ValueError("no thumbnail %d" % (index + 1))
         chosen = dict(o[index]); chosen["why"] = "Dennis's pick"
         m["thumbnail"]["options"] = [chosen]
         yd = os.path.dirname(p)

@@ -156,6 +156,7 @@ when long); you answer in plain words ("keep the earlier take of the studio line
 | `broll-conform.py` | a stock clip, generated clip or still → a cutaway (30 fps, no audio, a keyframe every 15 frames, BT.709) + a 3-frame sheet + the beat to paste | `--in --out [--start] [--dur] [--4k] [--grade] [--push 1.08] [--vf FILTERS]` |
 | `heygen.py` | HeyGen lines (HubSpot only): pick avatar or voice and which one, quote, make, place into the cut (`yt heygen ...`) | `check \| list NAME \| use NAME --mode M [--avatar] [--voice] [--engine] \| say NAME TEXT [--at] [--replace A-B] \| make NAME hN --yes \| place NAME hN --at S [--replace A-B] \| unplace \| drop \| lines` |
 | `window-patch.py` | a render-ready copy covering only [T0, T1], for a fix inside a long render | `--public --t0 --t1 --out` |
+| `preview.py` | the Checkpoint B preview, re-rendering only the frames that changed since the last one (`frame-states.mjs` fingerprints each frame; cache in `work/preview-cache/`), bookends spliced in | `--project videos/<project> [--dry-run] [--full] [--adopt FILE]` |
 | `bookends.py` | a profile's intro sting and end card filled in, rendered and joined onto the finished video (render-mac's bookends step) | `--project videos/<project> [--preview] [--gpu]` |
 | `render-mac.sh` | everything after Checkpoint B on the Mac from `render.json`, no AI in the loop (see "Render on the Mac") | `videos/<project> [--dry-run] [--from STEP] [--keep-cache]` |
 | `card-check.py` | the tutorial layout's face card never blank in its windows (verify-render cannot see it: the wash is not black) | `--render --card x0,y0,x1,y1 --windows "a-b,c-" [--max 0]` |
@@ -933,6 +934,14 @@ fades are fine without backdrop-filter (lower lines). Glass that has not arrived
 - **The frame cache fills the temp folder** (16 GB in a day) at `<tmpdir>/hyperframes-extract-cache-<uid>`: delete it
   when no render runs, or move it with `--frames-cache-dir`. Before an assembly, check free disk (about 2 x minutes x
   0.34 GB). Delete the `work-*` folder a failed run leaves; zsh aborts an `&&` chain on an empty glob (`work-*(N)`).
+- **A note at Checkpoint B costs the frames it changed, not the whole preview:** `preview.py --project "$W"` (never a
+  full `npx hyperframes render` of the preview). It fingerprints every frame without rendering it (the timeline's state
+  plus the pictures of the videos under it), lines them up with the last preview's at any offset (a trimmed pause
+  moves everything after it, and those frames are still copied), renders only what doesn't line up with
+  `hyperframes render --start/--end`, and joins the pieces without re-encoding them. A trimmed pause or a changed card
+  costs 10 to 20 s of render instead of the whole video; a change to the CSS, fonts or the renderer renders it all.
+  `--dry-run` says what it would render. A full preview made some other way can seed it: `--adopt` (only a render of
+  public/ as it is now).
 - **A note on a long render costs a patch, not a re-render:** `window-patch.py --public "$W/public" --t0 T0 --t1 T1 --out
   "$W/patch-a"`, rendered with the same flags, then overlaid on the full render (`overlay` with
   `enable='between(t,T0,T1)'`) or spliced in frame-exact (12 ms audio fades). Start the window before the card's host

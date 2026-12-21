@@ -30,8 +30,12 @@ Do:
    `yt heygen lines NAME` must show every voice line covered. An "avatar" line is its own picture: a camera `set` to 1.0 at
    both of its edges.
 3. snap-beats.py -> {W}/snaps/sheet.png, and read it once to catch broken frames.
-4. The preview Dennis watches: `npx hyperframes render {W}/public --quality draft --workers 1 -o {W}/review/preview.mp4`
-   (1080p, no 4K), then card-check.py on it over the face-card windows when the tutorial layout is used.
+4. The preview Dennis watches, built once render.json and the bookend clips (6, 6b) are written:
+   `python3 .claude/skills/youtube-edit/scripts/preview.py --project {W}` (1080p draft, no 4K). It renders only the
+   frames that changed since the last preview and copies the rest (the first one is a full render), and splices the
+   bookends in: review/preview.mp4, with the main video in review/preview-nobookends.mp4 when there are bookends.
+   Never render the whole preview with `npx hyperframes render` yourself. Then card-check.py on the main video over the
+   face-card windows when the tutorial layout is used.
 5. When a choice is close (face side, a format, a zoom), render 6 to 10 s of each alternative into {W}/review/variants/
    (window-patch.py, draft quality) and name them.
 6. Write {W}/render.json for render-mac.sh: name, shared "shared", face_raw (the raw camera file, relative to {W}, e.g.
@@ -40,10 +44,10 @@ Do:
    "~/Movies/YouTube Renders/<name>".
 6b. When the profile has bookends (profiles/<profile>/intro, outro): choose the sting point and the end card's "next"
    by the skill ("Bookends"), add "bookends" to render.json, and run bookends.py --project {W} --preview (the two
-   clips land in {W}/bookends/; copy them into {W}/review/). Then, after card-check, splice them into
-   {W}/review/preview.mp4 the way the render will (the sting cut in at bookends.intro.at, the video resuming at .resume,
-   the end card after; ffmpeg, re-encoded at draft quality, audio kept), so the preview Dennis watches plays in the
-   published order and he sees the sting land. Times in CHECKPOINT-B.md stay on the flat cut's clock; say so there.
+   clips land in {W}/bookends/; copy them into {W}/review/). preview.py (step 4) splices them in the way the render
+   will (the sting cut in at bookends.intro.at, the video resuming at .resume, the end card after), so the preview
+   Dennis watches plays in the published order and he sees the sting land. Times in CHECKPOINT-B.md stay on the flat
+   cut's clock; say so there.
 7. Write {W}/CHECKPOINT-B.md (including the sting point and the end card text): the layout, every overlay and zoom with its time, the variants, open questions.
 
 Rules: never render 4K, never encode a 4K flat cut except for the exception in step 1, and never run render-mac.sh; look at images sparingly; write only inside {W}; do not change the

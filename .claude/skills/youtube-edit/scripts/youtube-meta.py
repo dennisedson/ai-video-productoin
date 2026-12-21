@@ -234,7 +234,8 @@ def catalog_entry(meta, t, rows):
                 keep[k] = mm.group(1)
     title = (meta.get("chosen_title") or (meta.get("titles") or [{}])[0].get("title") or NAME)
     lines = ["<!-- video:%s -->" % NAME, "### %s" % title, "",
-             "- **Slug:** `%s` · **Channel:** %s · **Series:** %s" % (NAME, c.get("channel", "HubSpot Developers"), c.get("series", "-")),
+             "- **Slug:** `%s` · **Channel:** %s · **Series:** %s" % (NAME, c.get("channel", "HubSpot Developers"),
+                 (", ".join(c["series"]) if isinstance(c.get("series"), list) else c.get("series")) or "-"),
              "- **Status:** %s" % keep.get("Status", "drafted, not published"),
              "- **YouTube:** %s" % keep.get("YouTube", "(not published yet)"),
              "- **Published:** %s" % keep.get("Published", "-"),
@@ -435,6 +436,8 @@ for extra in D.get("extra", []):
     parts.append(extra.strip())
 if meta.get("hashtags"):
     parts.append(" ".join(meta["hashtags"][:3]))
+if D.get("text"):                                            # finished copy (someone else wrote it): used as it is
+    parts = [D["text"].strip()]
 desc = fill("\n\n".join(p for p in parts if p), rows, "desc", problems)
 desc_short = desc
 for r in rows:                                               # the same description once every link is shortened
@@ -476,7 +479,12 @@ es_len = min(20.0, total - es_start)
 
 pinned = fill(meta.get("pinned_comment", ""), rows, "pinned", problems)
 thumbs = (meta.get("thumbnail") or {}).get("options") or []
-if not thumbs:
+provided = (meta.get("thumbnail") or {}).get("provided") or ""     # a finished thumbnail in youtube/, used as it is
+if provided and not os.path.isfile(os.path.join(Y, provided)):
+    problems.append("the provided thumbnail youtube/%s isn't there" % provided)
+if provided and os.path.isfile(os.path.join(Y, provided)) and os.path.getsize(os.path.join(Y, provided)) > 2 * 1024 * 1024:
+    notes.append("youtube/%s is over 2 MB: YouTube Studio takes it, the phone app doesn't" % provided)
+if not thumbs and not provided:
     problems.append("no thumbnail options (metadata.json \"thumbnail\": {\"options\": [...]})")
 for k, o in enumerate(thumbs, 1):
     words = (o.get("headline") or "").replace("|", " ").split()
@@ -487,7 +495,7 @@ for k, o in enumerate(thumbs, 1):
     face = (o.get("face") or (load(os.path.join(SK, "profiles", profile_name(), "thumbnail", "config.json"), {}) or {}).get("face") or "frame")
     if face == "frame" and not isinstance(o.get("t"), (int, float)):
         problems.append("thumbnail %d: no frame time \"t\"" % k)
-    if face != "frame" and not any(os.path.isfile(os.path.join(b, face)) for b in (W, os.path.join(ROOT, "shared", "img", "headshots"), ROOT)):
+    if face not in ("frame", "none") and not any(os.path.isfile(os.path.join(b, face)) for b in (W, os.path.join(ROOT, "shared", "img", "headshots"), ROOT)):
         problems.append("thumbnail %d: no headshot %s in the video's folder or shared/img/headshots/" % (k, face))
 
 # ---- YOUTUBE.md: every box to paste, in the order YouTube Studio's upload screens ask for it ----
@@ -540,7 +548,12 @@ if meta.get("for_dennis"):
 
 done_videos = sorted((f for f in os.listdir(W) if f.lower().endswith((".mp4", ".mov"))),
                      key=lambda f: ("nomusic" in f.replace("-", "").lower(), f))     # the music version first, its twin after
-if SRCV:
+full = [f for f in done_videos if "-full-4k" in f]           # a finished video that got the bookends: the render is the upload
+if SRCV and RJ.get("bookends"):
+    upload = ("`videos/%s/%s`%s" % (NAME, full[0], " (the one with music; `%s` is the twin without)" % full[1] if len(full) > 1 else "")
+              if full else "the render with the bookends from `%s`, once it's back (not `%s`, which has none)" % (
+                  RJ.get("deliver") or "~/Movies/YouTube Renders/" + NAME, SRCV))
+elif SRCV:
     upload = "`%s`" % SRCV
 elif done_videos:
     upload = "`videos/%s/%s`%s" % (NAME, done_videos[0], " (the one with music; `%s` is the twin without)" % done_videos[1] if len(done_videos) > 1 else "")
@@ -553,11 +566,13 @@ L += ["## 2. Details", "", "### Title", "", "Pick one (≤ 100 characters; about
 for n, tt in enumerate(titles, 1):
     L += ["**%d.** %d characters%s" % (n, len(tt["title"]), " · " + tt["why"] if tt.get("why") else ""), ""] + box(tt["title"]) + [""]
 L += ["### Description", "",
-      "%d characters (limit 5,000; the first ~157 show above the fold). The chapters are in it: YouTube makes them from"
-      " the timestamps." % len(desc), ""] + box(desc) + [""]
+      "%d characters (limit 5,000; the first ~157 show above the fold).%s" % (len(desc),
+          " The chapters are in it: YouTube makes them from the timestamps." if chapters_txt else ""), ""] + box(desc) + [""]
 tj = load(os.path.join(Y, "thumbnails.json"), {}) or {}
 L += ["### Thumbnail", ""]
-if thumbs:
+if provided:
+    L += ["Upload file: `youtube/%s` (the finished thumbnail that came with the video)." % provided]
+elif thumbs:
     L += ["Upload file: one of the `youtube/thumbnail-N.jpg` below (3840x2160; side by side in `youtube/thumbnails.jpg`)."
           " From the phone app the limit is 2 MB: use `thumbnail-N-mobile.jpg` there. New words or a new frame: change the"
           " options in metadata.json, then `yt thumb %s`." % NAME, "",
@@ -570,14 +585,23 @@ if thumbs:
         else:
             f, note = "not rendered", "run `yt thumb %s`" % NAME
         L.append("| %d | %s | %s | %s | %s |" % (k, (o.get("headline") or "").replace("|", " / "),
+                 "no face" if (r.get("face") or o.get("face")) == "none" else
                  ("headshot `%s`" % r.get("face", o.get("face"))) if (r.get("face") or o.get("face") or "frame") != "frame" else
                  "%d:%02d" % (int(o.get("t", 0)) // 60, int(o.get("t", 0)) % 60), f, note or o.get("why", "")))
 else:
     L.append("No thumbnail options in metadata.json.")
 L.append("")
 series = (meta.get("catalog") or {}).get("series") or ""
-plu = playlist_for(series) if series else ""
-L += ["### Playlists", "", ("**%s**%s" % (series, " (%s)" % plu if plu else " (make the playlist first if it doesn't exist yet)")) if series else "None.", ""]
+series_list = [series] if isinstance(series, str) and series else list(series or [])   # a video can be in several
+L += ["### Playlists", ""]
+if series_list:
+    L += ["Add it to %s:" % ("both" if len(series_list) == 2 else "each of these" if len(series_list) > 2 else "this one"), ""]
+    for s_ in series_list:
+        plu = playlist_for(s_)
+        L.append("- **%s**%s" % (s_, " (%s)" % plu if plu else " (no playlist link in catalog/series yet)"))
+else:
+    L.append("None.")
+L.append("")
 L += ["### Audience", "", "**%s**" % ("Yes, it's made for kids" if ycfg.get("made_for_kids") else "No, it's not made for kids"), ""]
 alt, why_alt = altered()
 L += ["### Show more", "", "- **Altered content:** %s%s" % ("Yes" if alt else "No", " (%s)" % why_alt if why_alt else "")]
@@ -593,6 +617,8 @@ L += ["### End screen", "", "From %s to the end (%.0f s)%s:" % (stamp(es_start, 
       "; the end card leaves an outlined box for the video element and a circle for subscribe" if t["outro"] else ""), ""]
 for e in es:
     L.append("- **%s**%s%s" % (e.get("type", "?").capitalize(), ": " + e["target"] if e.get("target") else "", " · " + e["label"] if e.get("label") else ""))
+if not es:
+    L.append("None planned.")
 L += ["", "### Cards", ""]
 if cards:
     L += ["At most 5; they're hidden while the end screen shows.", ""]
@@ -608,7 +634,9 @@ if cards:
 else:
     L += ["None suggested.", ""]
 
-L += ["## 4. After it's live", "", "### Pinned comment", "", "Post it on the video as the channel, then ⋮ → Pin.", ""] + box(pinned) + [""]
+L += ["## 4. After it's live", ""]
+if pinned.strip():
+    L += ["### Pinned comment", "", "Post it on the video as the channel, then ⋮ → Pin.", ""] + box(pinned) + [""]
 L += ["Then record the link: `yt published %s <the YouTube link>`." % NAME, ""]
 
 L += ["## Where each link goes", "",
