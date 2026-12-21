@@ -6,6 +6,10 @@
 HIN="$ROOT/videos/_render-inbox"; mkdir -p "$HIN"
 touch "$HIN/.host-alive"                                  # the work Mac checks this before sending
 L="$HIN/.lock"
+OUT="$ROOT/videos/_render-outbox"; mkdir -p "$OUT"        # finished hand-offs wait here to be dragged back
+for d in $(find "$OUT" -mindepth 1 -maxdepth 1 -type d -mtime +"${OUTBOX_DAYS:-7}" 2>/dev/null); do
+  rm -rf "$d"; log "render host: cleared $(basename "$d") from the outbox (older than ${OUTBOX_DAYS:-7} days)"
+done
 
 # A hand-off: <name>-render.zip dragged in by hand (Screen Sharing). Unpack it once it has stopped growing and opens as
 # a whole zip; the folder it makes is then taken like any other bundle below.

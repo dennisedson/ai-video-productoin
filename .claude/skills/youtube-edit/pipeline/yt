@@ -31,22 +31,25 @@ case "${1:-status}" in
     [ -n "${2:-}" ] || { echo "yt bundle NAME [DIR]"; exit 2; }
     python3 "$PIPE/remote-render.py" --project "$ROOT/videos/$2" --zip "${3:-$HOME/Desktop}" ;;
   import)   # the finished video back from the home Mac: check, deliver, mark done
-    [ -n "${2:-}" ] && [ -n "${3:-}" ] || { echo "yt import NAME VIDEO.mp4 [chapters.txt]"; exit 2; }
+    [ -n "${2:-}" ] && [ -n "${3:-}" ] || { echo "yt import NAME VIDEO.mp4|FOLDER [chapters.txt]"; exit 2; }
     out="$(python3 "$PIPE/import-render.py" "$ROOT/videos/$2" "$3" ${4:+"$4"})" || { echo "$out"; exit 1; }
     echo "$out"
     D="$(echo "$out" | awk -F'\t' '$1=="DELIVERED"{print $2}')"
     state_set "$2" done "rendered on the home Mac (hand-off)"
     if [ -f "$ROOT/videos/$2/youtube/metadata.json" ]; then   # the metadata's times against the real video
-      F="$D/$(basename "$3")"; python3 "$SK/scripts/youtube-meta.py" check --project "$ROOT/videos/$2" --video "$F" \
+      F="$D/$(echo "$out" | awk -F'\t' '$1=="VIDEO"{print $2}')"; python3 "$SK/scripts/youtube-meta.py" check --project "$ROOT/videos/$2" --video "$F" \
         || echo "the video's length differs from what youtube/ was timed for: rerun yt youtube $2 and check the chapters"
     fi
     notify "YouTube edit: $2" "Imported and delivered to $D." "$D"
-    echo "done. On the home Mac, yt clean-renders removes the bundle there." ;;
-  clean-renders)   # the home Mac: remove finished hand-off and remote jobs from videos/_render-inbox
+    echo "done. On the home Mac, yt clean-renders empties its outbox now (it clears itself after 7 days)." ;;
+  clean-renders)   # the home Mac: remove finished hand-off and remote jobs from videos/_render-inbox, and empty _render-outbox
     for d in "$ROOT"/videos/_render-inbox/*/; do
       [ -f "$d/status.json" ] || continue
       st="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("stage",""))' "$d/status.json")"
       case "$st" in done|failed) rm -rf "$d" && echo "removed $(basename "$d") ($st)" ;; *) echo "kept $(basename "$d") ($st)" ;; esac
+    done
+    for d in "$ROOT"/videos/_render-outbox/*/; do         # and the finished renders waiting to be dragged back
+      [ -d "$d" ] && rm -rf "$d" && echo "removed $(basename "$d") from the outbox"
     done ;;
   new)   # a new video project from idea to results (the studio shows it): yt new [NAME] [--origin colleague|problem|feature|finished] [--title T] [--series S]
     n="${2:-}"; shift $(( $# > 1 ? 2 : $# ))

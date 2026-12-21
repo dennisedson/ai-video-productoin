@@ -895,8 +895,8 @@ def action(name, act, args):
         return ["/bin/sh", "-c", cmd], "approve B: render and YouTube"
     if act == "import":
         path = os.path.expanduser(a.get("path", ""))
-        if not os.path.isfile(path):
-            raise ValueError("no such file: %s" % path)
+        if not (os.path.isfile(path) or os.path.isdir(path)):   # the video, or its folder from the home Mac's outbox
+            raise ValueError("no such file or folder: %s" % path)
         return yt_argv("import", name, path), "import the render"
     if act == "published":
         url = a.get("url", "").strip()

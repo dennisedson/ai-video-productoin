@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """import-render.py: bring a render from the home Mac back into its project after a hand-off.
 
-  python3 import-render.py videos/NAME FILE.mp4 [chapters.txt]
+  python3 import-render.py videos/NAME FILE.mp4|FOLDER [chapters.txt]
 
-FILE is the finished video from the home Mac's videos/_render-inbox/NAME/out/ (dragged over by hand, e.g. through
-Screen Sharing). A chapters.txt next to FILE comes along when not named. The video is checked (it opens, has picture
+FILE is the finished video from the home Mac's videos/_render-outbox/NAME/ (dragged over by hand, e.g. through
+Screen Sharing), or that whole folder: then its video with music when there is one, else its video, and everything
+beside it (the no-music twin, MUSIC.md, chapters.txt) come along. A chapters.txt next to FILE comes along when not
+named. After a good import the hand-off zip this Mac made (pipeline/bundle.out) is deleted. The video is checked (it opens, has picture
 and sound, and lasts about as long as the composition plus any bookends), copied into the project and delivered to
 render.json's "deliver" folder, as a local render would be. Exit 1 when the check fails.
 """
@@ -14,6 +16,15 @@ if len(sys.argv) < 3:
     sys.exit(__doc__)
 W = os.path.abspath(sys.argv[1].rstrip("/"))
 src = os.path.abspath(os.path.expanduser(sys.argv[2]))
+extra = []
+if os.path.isdir(src):                                   # the outbox folder: the music version first, else the video
+    vids = sorted(f for f in os.listdir(src) if f.lower().endswith((".mp4", ".mov")))
+    if not vids:
+        sys.exit("no video in %s" % src)
+    pick = next((f for f in vids if f.endswith("-music.mp4")), None) or max(vids, key=lambda f: os.path.getsize(os.path.join(src, f)))
+    extra = [os.path.join(src, f) for f in sorted(os.listdir(src))
+             if f != pick and f != "chapters.txt" and f.lower().endswith((".mp4", ".mov", ".md"))]
+    src = os.path.join(src, pick)
 chap = os.path.abspath(os.path.expanduser(sys.argv[3])) if len(sys.argv) > 3 else os.path.join(os.path.dirname(src), "chapters.txt")
 name = os.path.basename(W)
 if not os.path.isfile(os.path.join(W, "render.json")):
@@ -55,10 +66,18 @@ if problems:
 # ---- deliver --------------------------------------------------------------------------------------------------------
 deliver = os.path.expanduser(cfg.get("deliver") or "~/Movies/YouTube Renders/%s" % cfg.get("name", name))
 os.makedirs(deliver, exist_ok=True)
-items = [src] + ([chap] if os.path.isfile(chap) else [])
+items = [src] + ([chap] if os.path.isfile(chap) else []) + extra
 for f in items:
     for d in (W, deliver):
         dst = os.path.join(d, os.path.basename(f))
         if os.path.abspath(dst) != f:
             shutil.copyfile(f, dst)
 print("DELIVERED\t%s" % deliver)
+print("VIDEO\t%s" % os.path.basename(src))
+bo = os.path.join(W, "pipeline", "bundle.out")             # the hand-off zip did its job
+if os.path.isfile(bo):
+    for line in open(bo):
+        if line.startswith("BUNDLE\t"):
+            z = line.split("\t", 1)[1].strip()
+            if z.endswith("-render.zip") and os.path.isfile(z):
+                os.remove(z); print("removed the hand-off zip %s" % z)

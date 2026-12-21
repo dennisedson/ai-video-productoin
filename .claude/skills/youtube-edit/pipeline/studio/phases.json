@@ -636,7 +636,7 @@
      "id": "back",
      "title": "Bring the video back",
      "short": "Bring it back",
-     "instructions": "Drag the finished video (and chapters.txt) from the home Mac's _render-inbox/<name>/out/ to this Mac, then import it.",
+     "instructions": "Drag the video's folder from the home Mac's videos/_render-outbox/ to this Mac, then import it (the folder or the video). The home Mac deletes the job once it's rendered, and its outbox clears itself after 7 days.",
      "actions": [
       "import"
      ]

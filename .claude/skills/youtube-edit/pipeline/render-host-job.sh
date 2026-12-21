@@ -4,6 +4,8 @@
 # status.json current ({"stage": rendering|awaiting-music|done|failed, "step", "error", "at"}) for the work Mac to read.
 # With the music pass on (the profile's music.json) it says to pick music while the render runs; the job stops as
 # awaiting-music at the end if nothing is picked yet, and "yt music NAME N|none" resumes it (--from music).
+# A hand-off job that finishes moves its out/ files to videos/_render-outbox/NAME/ (the folder to drag back) and is
+# deleted; render-host.sh clears outbox folders after OUTBOX_DAYS (7) days, and yt clean-renders empties it.
 . "$(cd "$(dirname "$0")" && pwd)/lib.sh"
 n="${1:?usage: render-host-job.sh NAME [--from STEP]}"; FROMARG=("${@:2}")
 J="videos/_render-inbox/$n"; cd "$ROOT" || exit 1
@@ -54,8 +56,18 @@ if [ "$rc" -eq 0 ] && ls "$J"/out/*.mp4 >/dev/null 2>&1; then
   status done "delivered to out/"
   log "render host: $n done"
   if [ "$VIA" = handoff ]; then
-    mv_="$(ls "$J"/out/*-music.mp4 2>/dev/null | head -1)"
-    notify "Render host" "Rendered $n. Drag $( [ -n "$mv_" ] && echo "$(basename "$mv_") (with music)" || echo "the video") in videos/_render-inbox/$n/out/ back to the work Mac, then: yt import $n <video>." "$ROOT/$J/out"
+    # The finished files go to the outbox, where they're easy to find; the job (the bundle and the 4K intermediates) goes.
+    OB="$ROOT/videos/_render-outbox/$n"
+    rm -rf "$OB"; mkdir -p "$OB"
+    if mv "$J"/out/* "$OB"/; then
+      cp "$J/render.log" "$OB/render.log" 2>/dev/null
+      rm -rf "${ROOT:?}/$J"
+      log "render host: $n -> videos/_render-outbox/$n, job removed"
+    else
+      log "render host: $n delivered, but moving it to the outbox failed; it stays in $J/out"; OB="$ROOT/$J/out"
+    fi
+    mv_="$(ls "$OB"/*-music.mp4 2>/dev/null | head -1)"
+    notify "Render host" "Rendered $n$( [ -n "$mv_" ] && echo ' (with music)'). Drag videos/_render-outbox/$n back to the work Mac, then: yt import $n <that folder>. The outbox clears itself after ${OUTBOX_DAYS:-7} days, or now with yt clean-renders." "$OB"
   else
     notify "Render host" "Rendered $n; the work Mac is copying it back."
   fi
