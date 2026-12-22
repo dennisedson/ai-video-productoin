@@ -102,6 +102,9 @@ if [ "$DRY" = 0 ] && { [ "$started" = 1 ] || [ "$FROM" = loudness ]; }; then
 fi
 step loudness "voice to -14 LUFS (assemble.py, one segment)" -- \
   python3 "$SK/scripts/assemble.py" --manifest "$W/assembly-render.json" --out "$W/$NAME-4k.mp4" --gpu
+if python3 -c 'import json,sys; sys.exit(0 if "conform" in json.load(open(sys.argv[1])) else 1)' "$W/render.json"; then
+  MIN_MBPS=0   # a conformed screen recording is encoded at CRF 16: still screens come out a few Mb/s, and that's fine
+fi
 step verify "verify-render.py (exit 1 = do not deliver)" -- \
   python3 "$SK/scripts/verify-render.py" --render "$W/$NAME-4k.mp4" --index "$W/public/index.html" --min-mbps "$MIN_MBPS"
 if [ -n "$CARD" ] && [ -n "$WINDOWS" ]; then

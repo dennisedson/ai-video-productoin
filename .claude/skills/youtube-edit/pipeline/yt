@@ -42,6 +42,9 @@ case "${1:-status}" in
     fi
     notify "YouTube edit: $2" "Imported and delivered to $D." "$D"
     echo "done. On the home Mac, yt clean-renders empties its outbox now (it clears itself after 7 days)." ;;
+  retry-renders)   # the home Mac: rerun failed hand-off jobs from the step each failed at, one at a time (in the background)
+    detach nohup bash "$PIPE/retry-renders.sh" "${@:2}" >> "$ROOT/videos/_render-inbox/retry.log" 2>&1 &
+    echo "retrying failed renders in the background; progress: tail -f videos/_render-inbox/retry.log (a notification comes as each finishes)" ;;
   clean-renders)   # the home Mac: remove finished hand-off and remote jobs from videos/_render-inbox, and empty _render-outbox
     for d in "$ROOT"/videos/_render-inbox/*/; do
       [ -f "$d/status.json" ] || continue
