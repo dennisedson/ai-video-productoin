@@ -1,0 +1,17 @@
+step 1/16: {"wait":3000}
+step 2/16: {"record":"beat-3-your-half-reconnect-in-claude-demo-1"}
+step 3/16: {"hold":2500}
+step 4/16: {"click":{"at":[1018,227]}}
+step 5/16: {"wait":800}
+step 6/16: {"hold":2500}
+step 7/16: {"click":{"text":"All"}}
+step 8/16: {"wait":800}
+step 9/16: {"hold":2000}
+step 10/16: {"click":{"at":[954,550]}}
+step 11/16: {"wait":800}
+step 12/16: {"hold":1500}
+step 13/16: {"click":{"text":"Connect app"}}
+step 14/16: {"wait":6000}
+step 15/16: {"hold":3000}
+step 16/16: {"stop":true}
+recorded beat-3-your-half-reconnect-in-claude-demo-1.mp4: 26.5 s (26.5 s live), 446 frames

@@ -1,0 +1,10 @@
+step 1/9: {"go":"https://claude.ai/new"}
+step 2/9: {"wait":4000}
+step 3/9: {"record":"beat-4-try-it-again-demo-1"}
+step 4/9: {"type":"Using HubSpot, what's my brand identity: ICPs and products?","into":{"css":"[contenteditable=true]"},
+step 5/9: {"key":"Enter"}
+step 6/9: {"waitText":"Brand voice","timeout":90000}
+step 7/9: {"wait":4000}
+step 8/9: {"hold":3000}
+step 9/9: {"stop":true}
+recorded beat-4-try-it-again-demo-1.mp4: 20.9 s (20.9 s live), 526 frames

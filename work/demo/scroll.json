@@ -1,0 +1,1 @@
+[{"eval":"(()=>{const e=[...document.querySelectorAll('*')].find(x=>x.children.length==0&&x.textContent.trim()=='brand_identity.read');e.scrollIntoView({block:'center'});})()"},{"wait":800},{"shot":"work/demo/dp3.png"}]

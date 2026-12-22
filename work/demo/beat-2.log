@@ -1,0 +1,10 @@
+step 1/9: {"wait":3000}
+step 2/9: {"record":"beat-2-the-admin-s-half-super-admin-only-demo-1"}
+step 3/9: {"hold":2500}
+step 4/9: {"hover":{"at":[1812,566]}}
+step 5/9: {"hold":2000}
+step 6/9: {"click":{"at":[1812,566]}}
+step 7/9: {"wait":1500}
+step 8/9: {"hold":3500}
+step 9/9: {"stop":true}
+recorded beat-2-the-admin-s-half-super-admin-only-demo-1.mp4: 10.7 s (12.9 s live), 51 frames

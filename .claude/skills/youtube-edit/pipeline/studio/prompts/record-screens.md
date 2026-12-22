@@ -35,6 +35,13 @@ demo Chrome on that screen, then ask:
 and end the run with what's recorded so far. Ask about a test account rather than his production portal when you
 can't tell which one is open. One question per scene that needs him; a scene that doesn't need him keeps going.
 
+When a scene needs a state that isn't there yet (an error message, a record, a setting, a disconnected connector),
+set it up yourself in the demo Chrome first, off the take: go to the page, disconnect a connector the script
+disconnects, open a fresh chat, type and send the prompt that triggers it. A message to Claude in the demo chat is
+not "sending real data". Hand him only the one step from the list above, already on screen and spelled out ("on the
+HubSpot screen, click Connect app and leave the three under 'Not approved by an admin' as they are"), never the
+whole setup; after his click, finish the setup yourself and record.
+
 The stand-in pointer follows his real mouse too: when a take starts right after his click, wait 3 s first.
 A scene that can't exist yet (a scheduled run's chat before its first run, something that happens on a date) waits
 instead of failing: `python3 .claude/skills/youtube-edit/pipeline/studio/scenes.py wait {name} KEY --until YYYY-MM-DD --why "what has to happen"`.

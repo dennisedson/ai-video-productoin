@@ -150,8 +150,8 @@ One entry per video: what it covers, where it lives, what it links to. Written b
 - **Summary:** Hand messy contact data to Claude or ChatGPT and import it into HubSpot in one chat.
 - **Audience:** -
 - **Topics:** HubSpot import contacts, clean CRM data with AI, HubSpot data import, dedupe contacts, HubSpot Claude connector, HubSpot ChatGPT connector
-- **Questions it answers:**
-- **Chapters:**
+- **Questions it answers:** 
+- **Chapters:** 
 - **Links used:** [12 Days of HubSpot Headless playlist](https://www.youtube.com/playlist?list=PLS69Cwom-vKo), [HubSpot Headless (MCP server)](https://developers.hubspot.com/ai-tools/mcp)
 - **Related:** -
 <!-- /video:12-days-05-import-contacts -->
@@ -308,3 +308,20 @@ One entry per video: what it covers, where it lives, what it links to. Written b
 - **Links used:** [12 Days of HubSpot Headless playlist](https://www.youtube.com/playlist?list=PLS69Cwom-vKo), [HubSpot Headless (MCP server)](https://developers.hubspot.com/ai-tools/mcp)
 - **Related:** -
 <!-- /video:12-days-14-credits -->
+
+<!-- video:5-monday-jobs-every-sales-rep-can-run-in-breeze-assistant -->
+### Schedule Prompts in Breeze Assistant: 5 Monday Jobs for Sales Reps
+
+- **Slug:** `5-monday-jobs-every-sales-rep-can-run-in-breeze-assistant` · **Channel:** HubSpot Developers · **Series:** -
+- **Status:** drafted, not published
+- **YouTube:** (not published yet)
+- **Published:** -
+- **Length:** 04:39
+- **Summary:** Sets up a stalled-deal sweep as a scheduled prompt in Breeze Assistant, runs it once, checks the Thought for steps and replies to create follow-up tasks after a confirmation card. Then shows the other four Monday prompts on a 7:00 to 7:40 schedule, the forecast-prep chart, and the limits: five prompts, personal, no HubSpot Credits. Based on a post by Caitlin Siegrist.
+- **Audience:** HubSpot sales reps and the admins who support them, who use Breeze Assistant and want Monday pipeline answers waiting before the forecast call
+- **Topics:** Breeze Assistant, scheduled prompts, stalled deals, follow-up tasks, forecast prep, deal value chart, sales reps
+- **Questions it answers:** How do I schedule a prompt in Breeze Assistant? · Which HubSpot AI settings do scheduled prompts need? · How do I find stalled deals in HubSpot every Monday? · Can Breeze Assistant create follow-up tasks from a scheduled prompt? · Can I save a Breeze Assistant chart to a dashboard? · Do scheduled prompts use HubSpot Credits?
+- **Chapters:** 00:00 Why schedule prompts in Breeze Assistant on Monday · 00:44 Job vs task: scheduled prompts explained · 00:57 Turn on the HubSpot AI data settings · 01:10 Create a prompt in Breeze Assistant · 01:26 Schedule the prompt for Monday at 7 AM · 01:42 Run the stalled-deal prompt and check Thought for · 02:09 Create follow-up tasks on stalled deals · 02:34 The other four Monday prompts and their schedule · 03:12 Forecast prep: deal value by stage chart · 03:43 Limits: five prompts, pausing, credits, permissions
+- **Links used:** [Create a free HubSpot developer account](https://app.hubspot.com/signup-hubspot/developers), [Create and manage prompts in Breeze Assistant (HubSpot docs)](https://knowledge.hubspot.com/ai/create-and-manage-prompts-in-breeze-assistant), [Generate data visualizations with Breeze Assistant (HubSpot docs)](https://knowledge.hubspot.com/ai/generate-data-visualizations-with-breeze-assistant), [Join the HubSpot builder and developer community](https://developers.hubspot.com/community), [Subscribe to HubSpot Developers](https://www.youtube.com/@HubSpotDevelopers?sub_confirmation=1), [Use Breeze Assistant (HubSpot docs)](https://knowledge.hubspot.com/ai/use-breeze-assistant)
+- **Related:** -
+<!-- /video:5-monday-jobs-every-sales-rep-can-run-in-breeze-assistant -->
